@@ -74,7 +74,17 @@ export class Catalog {
   }
 
   teams(): TeamInfo[] {
-    return READY_TEAMS.map(({ id, name, description, agents }) => ({ id, name, description, count: agents.length, present: agents.filter((agent) => existsSync(this.file(agent.id))).length }));
+    return READY_TEAMS.map(({ id, name, description, agents }) => {
+      const members = agents.map(({ id, name, description }) => ({ id, name, description, present: existsSync(this.file(id)) }));
+      return { id, name, description, count: agents.length, present: members.filter((m) => m.present).length, agents: members };
+    });
+  }
+
+  /** One agent of a ready team, as a draft for the form. Nothing is written until the user saves. */
+  template(teamId: string, agentId: string): AgentDef {
+    const agent = this.team(teamId).agents.find((a) => a.id === agentId);
+    if (!agent) throw new Error('Unknown template');
+    return agent;
   }
 
   /** The ready team's agent ids whose file exists in the catalog. */

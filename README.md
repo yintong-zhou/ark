@@ -4,15 +4,16 @@
 
 # Ark
 
-**Where coding agents work together.**
+**Where teams of AI agents work together, on any kind of work.**
 
 </div>
 
-Ark is a local, open-source desktop app for Windows that brings the coding agents on your machine (Claude Code, Codex,
-OpenCode) into one place. It runs on your own subscriptions: no server, no account, nothing leaves your computer.
+Ark is a local, open-source desktop app for Windows that brings the agents on your machine (Claude Code, Codex,
+OpenCode) into one place. Its agents are specialists for any kind of work (engineering, marketing, business, sales,
+operations, finance, people, editorial, legal), not only for code. It runs on your own subscriptions: no server, no account, nothing leaves your computer.
 
 - **[Usage](#usage-at-a-glance)**: context, 5-hour and weekly limits of each agent.
-- **[Agents](#agents)**: a catalog of role-based agents, including the IT Services team.
+- **[Agents](#agents)**: a catalog of role-based agents, with ready-made teams for many kinds of work.
 - **[Threads](#threads)**: a team of agents plans with you, then builds in an isolated Git worktree.
 - **[Task board](#task-board)**, **[Files and editor](#files-and-editor)**, **[Terminal](#terminal)**,
   **[Git](#git)** and **[Browser](#browser)**: the tools to follow the work without leaving Ark.
@@ -84,14 +85,18 @@ that arbitrary skill instructions cannot refer to personal data.
 `npm run test:live` checks this against the real engines. It makes a few cheap calls on your Claude Code and Codex
 subscriptions.
 
-### IT Services team
+### Ready teams
+
+Under **Agents > Ready teams** you find templates of whole teams, each led by a lead who plans, with builders who write the deliverables and reviewers who check quality and risk: **IT Services**, **Marketing**, **Business & Strategy**, **Sales & Customers**, **Operations & Management**, **Finance & Admin**, **People & Hiring**, **Editorial & Content** and **Legal & Compliance**. **Add team** copies the profiles into your catalog without replacing existing files. Open a team to see its agents and press **Use** on any single one: it opens in the agent form, and nothing is saved until you press Save. Every team has its own human role (for example `@head_of_marketing`), which is you and never an AI agent. Agents in the finance, people and legal teams prepare work for you and for qualified professionals; they do not give licensed advice. Builders write documents, copy, plans and tables as files in the thread's worktree (a Git folder); nothing is sent, published or paid by an agent.
+
+#### IT Services team
 
 The catalog includes the 14 profiles from [IT Services standard](docs/agents/it-services.md): Nova, Jarvis, Killua and
 Atlas lead product, development, QA and DevOps, with Pixel, Sage, Orion, Forge, Gon, Echo, Scout, Bolt, Helix and Cipher
 as specialists. Profiles carry their role, reporting line, handoff rules and L1/L2/L3 decision boundaries. You are
 `@head_of_engineering`; this human role is never an AI agent.
 
-Under **Agents > Ready teams**, add IT Services to copy missing profiles into your catalog without replacing existing files. **Update team** asks before replacing its profiles and restores deleted members; edits to those profiles are lost. Its developers build, its tech lead reviews code and its security agent reviews security. Agents use usernames such as `@frontend_dev` for mentions and task assignments. The Head of Staff chooses the team and its roles for each thread. Use **New team** on the Agents page to group catalog agents (one team per agent, collapsible, stored in `agent-teams.json`); teams only organize the list and have no effect on how the Head of Staff builds a thread.
+Add IT Services to copy missing profiles into your catalog without replacing existing files. **Update team** asks before replacing its profiles and restores deleted members; edits to those profiles are lost. Its developers build, its tech lead reviews code and its security agent reviews security. Agents use usernames such as `@frontend_dev` for mentions and task assignments. The Head of Staff chooses the team and its roles for each thread. Use **New team** on the Agents page to group catalog agents (one team per agent, collapsible, stored in `agent-teams.json`); teams only organize the list and have no effect on how the Head of Staff builds a thread.
 
 Agents are read-only in Chat and planning. During a build, the thread's selected builders work in its worktree and its reviewers review each phase. The hierarchy in the IT Services profiles is prompt guidance, not a separate scheduler. OpenCode execution and configuration remain on hold.
 

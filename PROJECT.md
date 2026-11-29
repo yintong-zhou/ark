@@ -1,8 +1,8 @@
-# Ark - Where coding agents work together
+# Ark - Where teams of AI agents work together
 
 ## Overview
 
-Ark is a local, open-source desktop app (React + Electron) that merges the channel-and-thread structure of Discord/Slack with a Visual Studio Code–style IDE. It orchestrates the coding agents installed on your machine (Claude Code, Codex, OpenCode) as a single agentic system.
+Ark is a local, open-source desktop app (React + Electron) that merges the channel-and-thread structure of Discord/Slack with a Visual Studio Code–style IDE. It orchestrates the agents installed on your machine (Claude Code, Codex, OpenCode) as a single agentic system. The agents are specialists for any kind of work (engineering, marketing, business, management, editing and more), not only for coding: Ark ships templates of single agents and whole teams for each area, which the user copies into the catalog and edits.
 
 ## Problem and opportunity
 

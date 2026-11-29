@@ -26,7 +26,7 @@ export function AgentForm({ id, draft, onBack }: { id?: string; draft?: AgentDef
 function Form({ initial, isNew, taken, face, skills, reloadSkills, installed, codex, onDone }: { initial: AgentDef; isNew: boolean; taken: string[]; face: string; skills: SkillInfo[]; reloadSkills: () => Promise<void>; installed: Record<EngineId, boolean>; codex: string[]; onDone: () => void }) {
   const [alias, setAlias] = useState(initial.alias ?? initial.name);
   const [role, setRole] = useState(initial.role ?? '');
-  const [username, setUsername] = useState(isNew ? agentId(initial.role || initial.alias || initial.name) : initial.id);
+  const [username, setUsername] = useState(isNew ? initial.id || agentId(initial.role || initial.alias || initial.name) : initial.id);
   const [usernameEdited, setUsernameEdited] = useState(false);
   const [description, setDescription] = useState(initial.description);
   const [engine, setEngine] = useState<EngineSetting>(initial.engine);

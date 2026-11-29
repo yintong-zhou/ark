@@ -58,7 +58,7 @@ export type SkillSource = 'ark' | 'claude-user' | 'claude-plugin' | 'agents-user
 
 export type CatalogList = { agents: AgentDef[]; invalid: { file: string; error: string }[] };
 export type ImportableAgent = { path: string; name: string; source: string }; // source: 'Claude Code' or the plugin name
-export type TeamInfo = { id: string; name: string; description: string; count: number; present: number };
+export type TeamInfo = { id: string; name: string; description: string; count: number; present: number; agents: { id: string; name: string; description: string; present: boolean }[] };
 
 export type SkillInfo = { name: string; source: SkillSource; description: string };
 export type HeadSettings = { skills: string[]; engine: EngineSetting; lock: boolean };
@@ -102,6 +102,7 @@ export interface ArkApi {
     teams(): Promise<TeamInfo[]>;
     addTeam(id: string): Promise<{ added: string[]; skipped: string[] }>;
     updateTeam(id: string): Promise<{ updated: string[] }>;
+    template(teamId: string, agentId: string): Promise<AgentDef>;
     agentTeams(): Promise<AgentTeams>;
     saveAgentTeams(t: AgentTeams): Promise<AgentTeams>;
     save(a: AgentDef, image?: ImageInput | null): Promise<void>;
