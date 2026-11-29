@@ -102,3 +102,8 @@ export function formatAge(ms: number): string {
   if (s < 3600) return `${Math.floor(s / 60)}m`;
   return formatDuration(s);
 }
+
+export type UsageMode = 'used' | 'left';
+
+/** A window's percentage as shown: how much is used, or how much is left of it. */
+export const shownPct = (usedPct: number, mode: UsageMode): number => (mode === 'left' ? Math.max(0, 100 - usedPct) : usedPct);

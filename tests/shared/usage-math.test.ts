@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { formatAge, formatDuration, mergeWindow, moveWindows, pickWindows, sessionState, staleAge, windowView } from '@shared/usage-math';
+import { formatAge, formatDuration, mergeWindow, moveWindows, pickWindows, sessionState, shownPct, staleAge, windowView } from '@shared/usage-math';
 
 const NOW = 1_793_878_800_000;
 const S = NOW / 1000;
@@ -70,4 +70,11 @@ test('moveWindows', () => {
   expect(moveWindows(w, 'claude', undefined, now)).toBe(w);
   expect(moveWindows(w, 'claude', five(99, r - 3600), now)).toBe(w); // an older window says nothing new
   expect(moveWindows(w, 'claude', five(3, r + 18000), now)?.claude?.fiveHour).toEqual({ from: 0, to: 3, resetsAt: r + 18000 });
+});
+
+test('shownPct shows used or what is left, never below zero', () => {
+  expect(shownPct(33, 'used')).toBe(33);
+  expect(shownPct(33, 'left')).toBe(67);
+  expect(shownPct(100, 'left')).toBe(0);
+  expect(shownPct(104, 'left')).toBe(0);
 });
