@@ -7,6 +7,7 @@ import type { EngineInfo, ImportableAgent, TeamInfo, UsageState } from '@shared/
 import { AGENT_NAME, type Navigate } from '../agents';
 import { AgentTag } from '../components/AgentTag';
 import { AgentTeamSection } from '../components/AgentTeamSection';
+import { ReadyTeamRow } from '../components/ReadyTeamRow';
 import { confirmAction } from '../components/Confirm';
 import { AgentAvatar, forgetImage } from '../components/Avatar';
 import { EngineLogo } from '../components/Logos';
@@ -95,6 +96,14 @@ export function Agents({ state, onNavigate }: { state: UsageState | null; onNavi
       setProblem(readable(e));
     }
   };
+  const openTemplate = async (teamId: string, agentId: string) => {
+    try {
+      setProblem(undefined);
+      onNavigate({ name: 'agent-form', draft: await window.ark.catalog.template(teamId, agentId) });
+    } catch (e) {
+      setProblem(readable(e));
+    }
+  };
   const addTeam = async (team: TeamInfo) => {
     setAddingTeam(true);
     setProblem(undefined);
@@ -143,12 +152,8 @@ export function Agents({ state, onNavigate }: { state: UsageState | null; onNavi
 
       <section className="flex flex-col gap-1" aria-label="Ready teams">
         <h2 className="text-body">Ready teams</h2>
-        <p className="max-w-[65ch] text-muted">Agents ready to use. Adding a team copies them into your catalog, where you can edit or delete them.</p>
-        {teams.map((team) => <div key={team.id} className="flex flex-wrap items-start gap-1 border-t border-divider py-1">
-          <div className="min-w-0 flex-1"><p className="head">{team.name}</p><p className="text-muted">{team.description}</p><p className="text-meta text-muted">{team.count} agents</p>{confirmTeam === team.id && <p className="text-meta text-muted">Your edits to these profiles will be lost.</p>}</div>
-          {team.present < team.count && <button type="button" onClick={() => void addTeam(team)} disabled={addingTeam || catalog === null} className={BUTTON}>{team.present ? 'Add missing agents' : 'Add team'}</button>}
-          {team.present > 0 && <button type="button" data-team-confirm={team.id} onClick={() => void updateTeam(team)} disabled={addingTeam || catalog === null} className={BUTTON}>{confirmTeam === team.id ? `Replace ${team.present} profiles` : 'Update team'}</button>}
-        </div>)}
+        <p className="max-w-[65ch] text-muted">Teams of specialists for engineering, marketing, business, sales, operations, finance, people, editorial and legal work. Add a whole team, or open one agent. Either way it is copied into your catalog, where you can edit or delete it.</p>
+        {teams.map((team) => <ReadyTeamRow key={team.id} team={team} busy={addingTeam || catalog === null} confirming={confirmTeam === team.id} onAdd={() => void addTeam(team)} onUpdate={() => void updateTeam(team)} onUse={(agentId) => void openTemplate(team.id, agentId)} />)}
         {teamResult && <p role="status" className="text-muted">{teamResult}</p>}
       </section>
 

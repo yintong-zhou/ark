@@ -1,10 +1,10 @@
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { ThemeMode, ViewMode } from '@shared/types';
 import { AGENT_NAME } from '../agents';
+import { Choice } from '../components/Choice';
 import { Page } from '../components/Page';
 import { applyTheme } from '../theme';
 import { StatuslineSection } from './StatuslineConnect';
-import { Highlight, LayoutGroup } from '../motion';
 import { INPUT } from '../components/ui';
 
 /** Every Ark setting in one place. Engines and the Head of Staff stay in the agent catalog, next to the agents they configure. */
@@ -19,27 +19,6 @@ function Section({ title, hint, children }: { title: string; hint?: string; chil
       {hint && <p className="text-muted">{hint}</p>}
       {children}
     </section>
-  );
-}
-
-function Choice<T extends string>({ label, value, options, onPick }: { label: string; value: T; options: [T, string][]; onPick: (v: T) => void }) {
-  const group = useId();
-  return (
-    <LayoutGroup id={group}>
-      <div role="group" aria-label={label} className="control-inset flex h-5 w-fit items-center rounded-sm bg-primary p-0.5">
-        {options.map(([v, text]) => (
-          <button
-            key={v}
-            onClick={() => onPick(v)}
-            aria-pressed={value === v}
-            className={`relative isolate h-full rounded-xs px-1.5 text-body ${value === v ? 'text-secondary' : 'text-muted hover:text-secondary'}`}
-          >
-            {value === v && <Highlight group={group} className="control-raised absolute inset-0 -z-10 rounded-xs bg-raised" />}
-            <span>{text}</span>
-          </button>
-        ))}
-      </div>
-    </LayoutGroup>
   );
 }
 

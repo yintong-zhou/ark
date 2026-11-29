@@ -257,3 +257,10 @@ export const ChevronIcon = () => (
     <path d="m5 8 5 5 5-5" />
   </svg>
 );
+
+/** Two small arrows, one up and one down: swaps what a figure shows (used or left). */
+export const SortIcon = () => (
+  <svg {...base} width={12} height={12} strokeWidth={1.75}>
+    <path d="M7 16V4M4 7l3-3 3 3M13 4v12M10 13l3 3 3-3" />
+  </svg>
+);

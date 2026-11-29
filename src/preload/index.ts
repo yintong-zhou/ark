@@ -46,6 +46,7 @@ const api: ArkApi = {
     agentTeams: () => ipcRenderer.invoke('catalog:agent-teams'),
     saveAgentTeams: (t) => ipcRenderer.invoke('catalog:save-agent-teams', t),
     updateTeam: (id) => ipcRenderer.invoke('catalog:update-team', id),
+    template: (teamId, agentId) => ipcRenderer.invoke('catalog:template', teamId, agentId),
     save: (a, image) => ipcRenderer.invoke('catalog:save', a, image),
     pickImage: () => ipcRenderer.invoke('catalog:pick-image'),
     image: (id) => ipcRenderer.invoke('catalog:image', id),

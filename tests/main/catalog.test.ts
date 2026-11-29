@@ -144,9 +144,11 @@ test('a file named head-of-staff.md is listed as invalid, never as an agent', ()
 
 test('teams lists the ready teams and how much of each is already here', () => {
   const catalog = new Catalog(dir);
-  expect(catalog.teams()).toEqual([{ id: 'it-services', name: 'IT Services', description: expect.any(String), count: 14, present: 0 }]);
+  expect(catalog.teams()[0]).toMatchObject({ id: 'it-services', name: 'IT Services', count: 14, present: 0 });
+  expect(catalog.teams()[0].agents).toHaveLength(14);
   catalog.save(agent('security')); // the user's own agent with a team username
   expect(catalog.teams()[0].present).toBe(1);
+  expect(catalog.teams()[0].agents.find((a) => a.id === 'security')!.present).toBe(true);
 });
 
 test('addTeam adds what is missing and keeps what is there, even a broken file', () => {
@@ -177,7 +179,15 @@ test('updateTeam rewrites every profile of the team and nothing else', () => {
 
 test('an unknown team is refused and nothing is written', () => {
   const catalog = new Catalog(dir);
-  expect(() => catalog.addTeam('marketing')).toThrow('Unknown team');
+  expect(() => catalog.addTeam('no-such-team')).toThrow('Unknown team');
   expect(() => catalog.updateTeam('../x')).toThrow('Unknown team');
+  expect(catalog.list().agents).toEqual([]);
+});
+
+test('template returns one agent of a ready team and writes nothing', () => {
+  const catalog = new Catalog(dir);
+  expect(catalog.template('marketing', 'mkt_copy')).toMatchObject({ id: 'mkt_copy', permissions: 'build' });
+  expect(() => catalog.template('marketing', 'security')).toThrow('Unknown template');
+  expect(() => catalog.template('../x', 'mkt_copy')).toThrow('Unknown team');
   expect(catalog.list().agents).toEqual([]);
 });

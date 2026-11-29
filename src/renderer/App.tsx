@@ -165,7 +165,7 @@ export default function App() {
           </div>
         </div>
       </div>
-      <StatusBar state={state} now={now} refresh={refresh} />
+      <StatusBar state={state} now={now} refresh={refresh} onNavigate={setScreen} />
     </div>
   );
 }

@@ -192,6 +192,10 @@ export function registerIpc({ win, usage, history, statusline, userData, catalog
     if (ready) agentTeams.write(adoptReadyTeam(agentTeams.read(), { id, name: ready.name }, catalog.presentIds(id)));
     return result;
   });
+  handle('catalog:template', (teamId, agentId) => {
+    if (typeof teamId !== 'string' || typeof agentId !== 'string') throw new Error('Unknown template');
+    return catalog.template(teamId, agentId);
+  });
   handle('catalog:agent-teams', () => {
     // No teams yet (no file, or an empty one): agents already in the catalog from a ready team get that team.
     // ponytail: deleting every team brings the ready team back on the next load; add a marker if that bites.
