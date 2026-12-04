@@ -1,5 +1,4 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import type { EngineId } from '@shared/agent-file';
 import type { AgentStatus, Session, StatuslineStatus, UsageState, UsageWindow, ViewMode } from '@shared/types';
 import { formatAge, formatDuration, sessionState, staleAge, windowView } from '@shared/usage-math';
 import { AGENT_NAME, type Navigate } from '../agents';
@@ -20,10 +19,8 @@ export function Usage({ state, now, refresh, onNavigate }: Props) {
   const [view, setView] = useState<ViewMode>('compact');
   const [statusline, setStatusline] = useState<StatuslineStatus>('connected');
   const [refreshing, setRefreshing] = useState(false);
-  const [thresholds, setThresholds] = useState<Record<EngineId, number>>({ claude: 40, codex: 40 });
   useEffect(() => {
     window.ark.settings.getView().then(setView);
-    window.ark.settings.getHandoffThresholds().then(setThresholds).catch(() => {});
     window.ark.statusline.status().then(setStatusline);
   }, []);
 
@@ -65,11 +62,11 @@ export function Usage({ state, now, refresh, onNavigate }: Props) {
           <AgentLimits agents={agents} now={now} onNavigate={onNavigate} compact />
           <section className="flex flex-col gap-1">
             <h2 className="font-body text-meta font-normal text-muted">Open sessions</h2>
-            <CompactTable sessions={live} byId={byId} now={now} onNavigate={onNavigate} thresholds={thresholds} />
+            <CompactTable sessions={live} byId={byId} now={now} onNavigate={onNavigate} />
           </section>
         </>
       ) : (
-        <Detailed agents={agents} sessions={live} now={now} onNavigate={onNavigate} thresholds={thresholds} />
+        <Detailed agents={agents} sessions={live} now={now} onNavigate={onNavigate} />
       )}
     </Page>
   );
@@ -90,11 +87,11 @@ function AgentSummary({ a }: { a: AgentStatus }) {
   return <span className="text-muted">{a.id === 'claude' ? 'Waiting for a Claude Code response' : 'No usage data yet'}</span>;
 }
 
-function ContextCell({ s, thresholds }: { s: Session; thresholds: Record<EngineId, number> }) {
+function ContextCell({ s }: { s: Session }) {
   if (s.contextPct === undefined) return <span className="text-muted">-</span>;
   return (
     <span className="flex items-center gap-1 whitespace-nowrap">
-      <Bar label="Context" wide pct={s.contextPct} ticks={s.agent === 'opencode' ? [] : [thresholds[s.agent]]} />
+      <Bar label="Context" wide pct={s.contextPct} />
       <span className="w-5 text-right tabular-nums text-secondary"><Tween value={s.contextPct} />%</span>
     </span>
   );
@@ -105,8 +102,8 @@ function Updated({ s, now }: { s: Session; now: number }) {
   return sessionState(s.lastSeen, now) === 'idle' ? <span>idle {age}</span> : <span>{age} ago</span>;
 }
 
-function CompactTable({ sessions, byId, now, onNavigate, thresholds }: {
-  sessions: Session[]; byId: Map<string, AgentStatus>; now: number; onNavigate: Navigate; thresholds: Record<EngineId, number>;
+function CompactTable({ sessions, byId, now, onNavigate }: {
+  sessions: Session[]; byId: Map<string, AgentStatus>; now: number; onNavigate: Navigate;
 }) {
   if (sessions.length === 0) {
     return <p className="max-w-[60ch] text-muted">No open sessions. Start Claude Code or Codex in a terminal and they show up here.</p>;
@@ -143,7 +140,7 @@ function CompactTable({ sessions, byId, now, onNavigate, thresholds }: {
                   </div>
                 </div>
               </td>
-              <td className="py-1 pr-2"><ContextCell s={s} thresholds={thresholds} /></td>
+              <td className="py-1 pr-2"><ContextCell s={s} /></td>
               {a?.account?.method === 'apiKey' ? (
                 <td className="py-1 pr-2" colSpan={2}><ApiKeyTotals tokens={s.tokens} cost={s.costUsd} /></td>
               ) : (
@@ -162,8 +159,8 @@ function CompactTable({ sessions, byId, now, onNavigate, thresholds }: {
   );
 }
 
-function Detailed({ agents, sessions, now, onNavigate, thresholds }: {
-  agents: AgentStatus[]; sessions: Session[]; now: number; onNavigate: Navigate; thresholds: Record<EngineId, number>;
+function Detailed({ agents, sessions, now, onNavigate }: {
+  agents: AgentStatus[]; sessions: Session[]; now: number; onNavigate: Navigate;
 }) {
   return (
     <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,280px),1fr))] gap-3">
@@ -180,7 +177,7 @@ function Detailed({ agents, sessions, now, onNavigate, thresholds }: {
             <span className="text-meta text-muted">
               <Meta parts={[AGENT_NAME[s.agent], s.model, s.contextSize ? `${Math.round(s.contextSize / 1000)}k context` : undefined]} />
             </span>
-            <Row label="Context"><ContextCell s={s} thresholds={thresholds} /></Row>
+            <Row label="Context"><ContextCell s={s} /></Row>
           </div>
         ))}
       </section>
@@ -228,7 +225,7 @@ function Gauge({ label, w, now, updatedAt }: { label: string; w?: UsageWindow; n
         </span>
       </div>
       <div className="[&_[role=meter]]:w-full">
-        <Bar label={label} wide pct={v.kind === 'live' ? v.pct : undefined} ticks={v.kind === 'live' && v.pace !== undefined ? [v.pace] : []} />
+        <Bar label={label} wide pct={v.kind === 'live' ? v.pct : undefined} />
       </div>
       <span className="text-meta text-muted">
         {v.kind === 'live' ? `Resets in ${formatDuration(v.resetIn)}` : v.kind === 'reset' ? 'Reset, awaiting data' : 'No reading yet'}

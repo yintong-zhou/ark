@@ -25,9 +25,8 @@ operations, finance, people, editorial, legal), not only for code. It runs on yo
 
 Ark shows, for the agents installed on your machine:
 
-- **Each open session's context**: how full it is, with a tick at your handoff threshold (40% by default), so you can decide when to compact or hand off.
-- **The 5-hour and weekly limits** of each agent, with time to reset. A tick on the weekly bar marks where usage would
-  be if you spread the week evenly.
+- **Each open session's context**: how full it is, so you can decide when to compact or hand off.
+- **The 5-hour and weekly limits** of each agent, with time to reset.
 - **History** of the last 7 days, and **which account** each agent is signed in with.
 
 The usage view only reads. It never runs the agents and never sends anything anywhere.

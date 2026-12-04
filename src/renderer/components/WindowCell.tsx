@@ -13,7 +13,7 @@ export function WindowCell({ w, now, label, updatedAt }: { w?: UsageWindow; now:
   const age = staleAge(updatedAt, now);
   return (
     <span className="flex items-center gap-1 whitespace-nowrap">
-      <Bar label={label} pct={v.pct} ticks={v.pace !== undefined ? [v.pace] : []} />
+      <Bar label={label} pct={v.pct} />
       <span className="w-5 text-right text-secondary">{Math.round(v.pct)}%</span>
       <span className="text-muted">{formatDuration(v.resetIn)}</span>
       {age && <span className="text-muted">as of {age} ago</span>}

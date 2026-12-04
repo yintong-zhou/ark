@@ -1,8 +1,8 @@
 import { motion, useReducedMotion } from 'motion/react';
 import { SLOW } from '../motion';
 
-/** Usage bar: Raised track, Light neutral fill, and optional ticks (handoff threshold, weekly pace). */
-export function Bar({ pct, ticks = [], wide = false, label }: { pct?: number; ticks?: number[]; wide?: boolean; label: string }) {
+/** Usage bar: Raised track and Light neutral fill. */
+export function Bar({ pct, wide = false, label }: { pct?: number; wide?: boolean; label: string }) {
   const reduced = useReducedMotion(); // clip-path is not covered by MotionConfig's reduced-motion policy
   return (
     <div
@@ -22,9 +22,6 @@ export function Bar({ pct, ticks = [], wide = false, label }: { pct?: number; ti
           transition={reduced ? { duration: 0 } : SLOW}
         />
       )}
-      {ticks.map((t) => (
-        <span key={t} className="absolute -top-[4px] -bottom-[4px] w-[2px] bg-secondary" style={{ left: `calc(${t}% - 1px)` }} />
-      ))}
     </div>
   );
 }
