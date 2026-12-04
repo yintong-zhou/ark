@@ -7,7 +7,7 @@ export const EMPTY_CHAT: ChatState = { entries: [], busy: false, ended: false };
 type Action = { type: 'sent'; text: string } | { type: 'event'; event: ChatEvent };
 
 /** How an engine failure reads in the chat. */
-function errorText(kind: 'isolation' | 'engine' | 'exit', detail: string): string {
+function errorText(kind: 'isolation' | 'engine' | 'exit' | 'limit', detail: string): string {
   if (kind === 'isolation') return `Stopped: this agent could see things it was not given.\n${detail}`;
   if (kind === 'exit') return `The engine stopped.\n${detail}`;
   return detail;
@@ -38,7 +38,7 @@ export function chatReducer(s: ChatState, a: Action): ChatState {
       return {
         entries: [...s.entries, { role: 'error', text: errorText(e.kind, e.detail) }],
         busy: false,
-        ended: s.ended || e.kind !== 'engine',
+        ended: s.ended || (e.kind !== 'engine' && e.kind !== 'limit'), // a refused turn leaves the session open
       };
   }
 }

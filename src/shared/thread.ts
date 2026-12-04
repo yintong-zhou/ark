@@ -3,6 +3,7 @@ import type { EngineId, Tier } from './agent-file';
 import type { TokenCount } from './types';
 import type { PermissionMode } from './permissions';
 import type { EngineAssignment } from './agent-problems';
+import type { LimitChoice } from './limit';
 
 export const MANAGER = 'head-of-staff';
 export const LEGACY_MANAGER = 'project-manager';
@@ -64,6 +65,8 @@ export type ThreadMessage = Base & (
   | { kind: 'phase'; index: number; cycle?: number } // shown as the phase card; cycle absent = 1
   | { kind: 'approval'; agent: string; tool: string; detail: string }
   | { kind: 'decision'; target: number; allow: boolean } // the answer to an approval, hidden like a reaction
+  // A usage limit stopped the agent: the card offers another engine and model, with a ready prompt and its resume notes.
+  | { kind: 'limit'; agent: string; engine: EngineId; window?: string; resetsAt?: number; detail: string; file: string; prompt: string; suggestion: LimitChoice; engines: EngineId[] }
 );
 export type NewMessage = ThreadMessage extends infer M ? (M extends ThreadMessage ? Omit<M, 'seq' | 'at'> : never) : never;
 /** How one usage window moved while the thread ran: the first reading, the highest since, and which window it was. */
@@ -92,5 +95,7 @@ export type Thread = {
   build?: Build;
   approvals?: number[];              // seqs of approval messages still waiting
   windows?: ThreadWindows;           // how the account's usage windows moved while the thread ran
+  choices?: Record<string, LimitChoice>; // engine, model and effort the user picked for an agent after a usage limit
+  limitCard?: number;                // seq of the limit card still waiting for an answer
 };
 export type ThreadUpdate = { thread: Thread; added: ThreadMessage[] };

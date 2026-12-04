@@ -4,7 +4,7 @@
 // a different number after an await returns without recording anything.
 // The build phase runs its own loop (runBuild) over the build rules; Git and the checks go through Workspace.
 import { randomUUID } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { agentId, type AgentDef, type EngineId, type Permissions } from '@shared/agent-file';
 import type { ThreadActivity } from '@shared/activity';
@@ -14,10 +14,12 @@ import {
   type Build, type Control, type Level, type NewMessage, type Reaction, type ReviewKind, type Thread, type ThreadMessage, type ThreadUpdate,
 } from '@shared/thread';
 import { taskBoardText, taskInput } from '@shared/tasks';
-import { atLevel, chooseThreadEngine } from '@shared/agent-problems';
+import { atLevel, chooseThreadEngine, claudeLimited } from '@shared/agent-problems';
+import { ENGINE_LABEL, LimitError, fullestWindow, resumePrompt, validChoice, windowLabel } from '@shared/limit';
 import { buildProblem, checkProposal, checkRoles, missingReviews, reviewer, rolesLine } from '@shared/roles';
 import { autonomous, modeOf, permissionMode, PERMISSION_LABEL, type PermissionMode } from '@shared/permissions';
 import { decideApproval } from '../engines/approval-policy';
+import { CLAUDE_TIER_MODEL, CODEX_TIER_EFFORT } from '../engines/models';
 import { tokensBy, windowLines } from '@shared/thread-view';
 import { mergeTags } from '@shared/tokens';
 import type { ChatEvent, TurnResult, UsageWindow } from '@shared/types';
@@ -127,6 +129,7 @@ export class Conductor {
 
   send(threadId: string, text: string, files: Upload[] = []): void {
     let t = this.thread(threadId);
+    if (t.limitCard !== undefined) this.deps.store.save((t = { ...t, limitCard: undefined })); // a message answers the limit card too
     const m = this.deps.store.append(threadId, this.userMessage(threadId, text, files));
     const tags = mergeTags(t.tags, text);
     if (tags.length !== (t.tags?.length ?? 0)) this.deps.store.save((t = { ...t, tags }));
@@ -363,6 +366,37 @@ export class Conductor {
   }
 
   /**
+   * Answers the limit card: the agent runs on the picked engine, model and effort from now on in this thread, and
+   * `prompt` goes in as the user's message, which resumes the work the way any message does.
+   */
+  continueAfterLimit(threadId: string, seq: number, value: unknown, prompt: string): void {
+    const t = this.thread(threadId);
+    const card = this.deps.store.messages(threadId).find((m) => m.seq === seq);
+    if (t.limitCard !== seq || card?.kind !== 'limit' || t.status === 'running') throw new Error('This card is no longer pending');
+    const choice = validChoice(value);
+    if (!choice || !card.engines.includes(choice.engine)) throw new Error('Pick an engine, model and effort from the list');
+    const text = prompt.trim();
+    if (!text) throw new Error('Write the prompt to continue with');
+    const note = this.deps.store.append(threadId, { kind: 'note', text: `${this.names()[card.agent] ?? card.agent} continues on ${ENGINE_LABEL[choice.engine]} (${choice.model}, ${choice.effort} effort).` });
+    this.save({ ...t, choices: { ...t.choices, [card.agent]: choice }, limitCard: undefined }, [note]);
+    this.send(threadId, text);
+  }
+
+  /** Closes the limit card without switching: the thread waits, and a message sent after the reset resumes it. */
+  waitForLimit(threadId: string, seq: number): void {
+    const t = this.thread(threadId);
+    if (t.limitCard !== seq) throw new Error('This card is no longer pending');
+    this.save({ ...t, limitCard: undefined }, [this.deps.store.append(threadId, { kind: 'note', text: 'Waiting for the limit to reset. Send a message to continue.' })]);
+  }
+
+  /** The resume notes file of a limit card, for the user to open. */
+  limitFile(threadId: string, seq: number): string {
+    const card = this.deps.store.messages(threadId).find((m) => m.seq === seq);
+    if (card?.kind !== 'limit') throw new Error('Unknown card');
+    return card.file;
+  }
+
+  /**
    * Stops the running turn; nothing it would have said is recorded. Does nothing when no turn runs. During the checks the
    * thread stays 'running' (its worktree busy for the Git UI) until they have stopped.
    */
@@ -564,6 +598,59 @@ export class Conductor {
     }
   }
 
+  /**
+   * A usage limit refused the agent's turn (its session is already dropped). Ark writes the resume notes the blocked
+   * agent can no longer write, and shows the card that offers another engine and model; the thread waits on it.
+   */
+  private limitStop(t: Thread, agent: string, e: LimitError): void {
+    const { store } = this.deps;
+    const id = t.id;
+    const names = this.names();
+    const name = names[agent] ?? agent;
+    const now = Date.now() / 1000;
+    const windows = this.deps.windows(e.engine);
+    const window = e.window ?? fullestWindow([windows?.fiveHour, windows?.weekly], now);
+    const label = windowLabel(window);
+    // Codex cannot guarantee pre-execution approvals for a writable session: a builder stays on Claude unless Full access.
+    const builder = t.phase === 'build' && !!t.roles?.builders.includes(agent);
+    const engines: EngineId[] = builder && modeOf(t) !== 'full' ? ['claude'] : ['claude', 'codex'];
+    const other: EngineId = e.engine === 'claude' ? 'codex' : 'claude';
+    const ow = this.deps.windows(other);
+    const engine = engines.includes(other) && !claudeLimited(ow, now) ? other : e.engine;
+    const tier = this.def(agent)?.tier ?? 'standard';
+    // Codex models come from Codex itself: reuse one this thread already ran, else the card picks the first it lists.
+    const model = engine === 'claude' ? CLAUDE_TIER_MODEL[tier] : (Object.values(t.assignments ?? {}).find((a) => a.engine === 'codex')?.model ?? '');
+    const file = store.writeResume(id, agent, this.resumeNotes(t, agent, name, e, label));
+    const card = store.append(id, {
+      kind: 'limit', agent, engine: e.engine, ...(label && { window: label }), ...(window && { resetsAt: window.resetsAt }),
+      detail: e.message, file, engines, suggestion: { engine, model, effort: CODEX_TIER_EFFORT[tier] },
+      prompt: resumePrompt({ agent, name, engine: e.engine, window: label }),
+    });
+    this.save({ ...t, status: 'waiting', speaking: undefined, waitingOn: agent, limitCard: card.seq }, [card]);
+  }
+
+  /** The resume notes in Markdown: the last handoff, the messages after it, the task board and the plan. */
+  private resumeNotes(t: Thread, agent: string, name: string, e: LimitError, window: string | undefined): string {
+    const { store } = this.deps;
+    const names = this.names();
+    const handoff = t.handoffs[agent];
+    const recent = store.messages(t.id).filter((m) => m.seq > (handoff?.seq ?? 0)).slice(-20);
+    const cut = (s: string) => (s.length > 2000 ? s.slice(0, 2000) + ' […]' : s);
+    const lines = recent.flatMap((m) =>
+      m.kind === 'user' ? [`**User:** ${cut(m.text)}`] : m.kind === 'agent' ? [`**${names[m.agent] ?? m.agent}:** ${cut(m.text)}`] : m.kind === 'note' ? [`_Ark: ${cut(m.text)}_`] : [],
+    );
+    const tasks = t.tasks?.length ? taskBoardText(t.tasks, names) : '';
+    return [
+      `# Resume notes: ${name}`,
+      `Thread: ${t.title}\nStopped on ${ENGINE_LABEL[e.engine]}${window ? ` (${window} limit)` : ''}: ${e.message}`,
+      `## Last handoff\n\n${handoff?.text ?? '(none: the conversation below is the whole context)'}`,
+      `## Recent messages\n\n${lines.join('\n\n') || '(none)'}`,
+      ...(tasks ? [`## Task board\n\n${tasks}`] : []),
+      ...(t.build ? [`## Build\n\nWorktree: ${t.build.worktree}`] : []),
+      `## Plan\n\n${store.planFile(t.id)}`,
+    ].join('\n\n') + '\n';
+  }
+
   /** Stops and forgets the agent's live session in the thread, if it has one. */
   private dropSession(threadId: string, agent: string): void {
     const chats = this.sessions.get(threadId);
@@ -676,8 +763,11 @@ export class Conductor {
       if (!dir) throw new Error('Unknown project');
       const mode = modeOf(t);
       const job = o.role === 'builder' ? 'builder' : o.role === 'reviewer' ? 'reviewer' : 'other';
+      // A choice made after a usage limit never puts a builder on Codex outside Full access (no pre-execution approvals there).
+      const pick = t.choices?.[agent];
+      const choice = pick && !(job === 'builder' && mode !== 'full' && pick.engine === 'codex') ? pick : undefined;
       const preferred = chooseThreadEngine(agent, job, t.assignments ?? {}, { claude: this.deps.windows('claude'), codex: this.deps.windows('codex') }, mode, Date.now() / 1000);
-      const started = await runner.startAgent(withProtocol(atLevel(def, o.level), o.role ?? (agent === MANAGER ? 'head' : 'member'), mode), dir, o.build?.permissions, mode, preferred, this.projectCode(id));
+      const started = await runner.startAgent(withProtocol(atLevel(def, o.level), o.role ?? (agent === MANAGER ? 'head' : 'member'), mode), dir, o.build?.permissions, mode, preferred, this.projectCode(id), choice);
       chatId = started.chatId;
       if (!live()) {
         this.stopChat(chatId); // paused while starting: the session was never registered
@@ -712,6 +802,15 @@ export class Conductor {
         return undefined; // a file deleted by hand: the agent is told it could not be read
       }
     };
+    // A fresh session after a usage limit: the transcript skips the agent's own replies, so Ark's resume notes carry them.
+    const limit = fresh ? unseen.findLast((m) => m.kind === 'limit' && m.agent === agent) : undefined;
+    if (limit?.kind === 'limit') {
+      try {
+        parts.push('[Ark] Resume notes written when your previous session stopped on its usage limit:\n\n' + readFileSync(limit.file, 'utf8'));
+      } catch {
+        // notes deleted by hand: the handoff and the transcript still go in
+      }
+    }
     parts.push(formatForAgent(unseen, all, names, agent, (a) => readFile(a.file)?.toString('utf8')));
     const images: ImageInput[] = unseen.flatMap((m) =>
       m.kind === 'user'
@@ -831,6 +930,7 @@ export class Conductor {
     } catch (e) {
       if (!live()) return; // 'stopped' after a pause, or anything once the thread moved on
       this.dropSession(id, agent);
+      if (e instanceof LimitError) return this.limitStop(t, agent, e);
       const note = store.append(id, { kind: 'note', text: `${this.names()[agent] ?? agent} stopped: ${e instanceof Error ? e.message : String(e)}` });
       this.save({ ...t, status: 'error', speaking: undefined }, [note]);
     }
@@ -886,6 +986,10 @@ export class Conductor {
       }
     } catch (e) {
       if (!live()) return;
+      if (e instanceof LimitError) {
+        this.dropSession(id, MANAGER);
+        return this.limitStop(t, MANAGER, e);
+      }
       this.save({ ...t, status: 'error', speaking: undefined }, [store.append(id, { kind: 'note', text: `Head of Staff stopped: ${e instanceof Error ? e.message : String(e)}` })]);
     }
   }
@@ -1067,6 +1171,7 @@ ${NOTES.userFix}` : NOTES.userFix;
       if (!live()) return; // 'stopped' after a pause, or anything once the thread moved on
       const who = t.speaking;
       if (who) this.dropSession(id, who);
+      if (who && e instanceof LimitError) return this.limitStop(t, who, e);
       const note = store.append(id, { kind: 'note', text: `${who ? (names[who] ?? who) : 'The build'} stopped: ${e instanceof Error ? e.message : String(e)}` });
       this.save({ ...t, status: 'error', speaking: undefined }, [note]);
     }

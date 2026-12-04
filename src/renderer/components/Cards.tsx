@@ -1,6 +1,7 @@
 import { StateIcon } from './Icons';
-import { useState, type ReactNode } from 'react';
-import type { AgentDef } from '@shared/agent-file';
+import { useEffect, useState, type ReactNode } from 'react';
+import type { AgentDef, EngineId } from '@shared/agent-file';
+import { EFFORTS, ENGINE_LABEL, type LimitChoice } from '@shared/limit';
 import { MANAGER, type BuildPhase, type Control, type PhaseStep, type Roles, type ThreadMessage } from '@shared/thread';
 import { parsePhases } from '@shared/plan';
 import { roleLabels } from '@shared/roles';
@@ -161,6 +162,63 @@ export function ApprovalCard({ m, name, pending, decision, busy, answer }: {
           <span className="flex items-center gap-1 text-muted">{decision === true ? <><StateIcon kind="check" />Allowed</> : decision === false ? <><StateIcon kind="blocked" />Denied</> : 'Expired'}</span>
         )}
       </div>
+    </Card>
+  );
+}
+
+/**
+ * A usage limit stopped an agent. While pending: pick the engine, model and effort, edit the ready prompt, open the resume
+ * notes, then continue on the new model or wait for the reset. After that the card only says what stopped.
+ */
+export function LimitCard({ m, name, pending, busy, onContinue, onWait, onOpen }: {
+  m: Extract<ThreadMessage, { kind: 'limit' }>; name: string; pending: boolean; busy: boolean;
+  onContinue: (choice: LimitChoice, prompt: string) => void; onWait: () => void; onOpen: () => void;
+}) {
+  const [engine, setEngine] = useState<EngineId>(m.suggestion.engine);
+  const [model, setModel] = useState(m.suggestion.model);
+  const [effort, setEffort] = useState(m.suggestion.effort);
+  const [prompt, setPrompt] = useState(m.prompt);
+  const [codex, setCodex] = useState<string[]>([]);
+  useEffect(() => {
+    if (pending && m.engines.includes('codex')) window.ark.engines.codexModels().then(setCodex, () => setCodex([]));
+  }, [pending, m.engines]);
+  const models = (e: EngineId) => (e === 'claude' ? ['haiku', 'sonnet', 'opus'] : codex);
+  const picked = model || models(engine)[0] || ''; // a Codex suggestion without a model takes the first Codex lists
+  const options = m.engines.flatMap((e) => models(e).map((id) => ({ value: `${e}:${id}`, label: `${ENGINE_LABEL[e]} - ${id}` })));
+  const pick = (v: string) => {
+    const [e, id] = [v.slice(0, v.indexOf(':')) as EngineId, v.slice(v.indexOf(':') + 1)];
+    setEngine(e);
+    setModel(id);
+    if (!EFFORTS[e].includes(effort)) setEffort('medium');
+  };
+  const resets = m.resetsAt ? new Date(m.resetsAt * 1000).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : undefined;
+  return (
+    <Card>
+      <p className="head flex items-center gap-1 leading-[22px]"><StateIcon kind="warning" className="size-2 text-muted" />{name} reached the {ENGINE_LABEL[m.engine]} {m.window ?? 'usage'} limit</p>
+      <p className="text-meta text-muted">{resets ? `Resets ${resets}. ` : ''}{m.detail}</p>
+      {pending ? (
+        <>
+          <div className="mt-1.5 flex flex-wrap items-center gap-1">
+            <Select inset label="Continue with" value={`${engine}:${picked}`} placeholder="Pick a model" onChange={pick} options={options} />
+            <Select inset label="Effort" value={effort} onChange={setEffort} options={EFFORTS[engine].map((e) => ({ value: e, label: `${e} effort` }))} />
+          </div>
+          {!m.engines.includes('codex') && <p className="mt-1 text-meta text-muted">A builder moves to Codex only in Full access: Codex cannot ask before it runs a command.</p>}
+          <label className="mt-1.5 flex flex-col gap-0.5"><span className="text-meta text-muted">Prompt to continue with</span>
+            <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={4} className="control-inset min-w-0 resize-y rounded-sm border border-neutral-light/15 bg-primary px-1.5 py-1 text-body text-neutral-light" />
+          </label>
+          <p className="mt-1 flex items-center gap-1 text-meta text-muted"><StateIcon kind="doc" className="size-2" /><span className="min-w-0 truncate" title={m.file}>Context: {m.file}</span>
+            <button onClick={onOpen} className={`${BUTTON_INSET} ml-auto`}>Open</button>
+          </p>
+          <div className="mt-2 flex flex-wrap items-center gap-1">
+            <button onClick={() => onContinue({ engine, model: picked, effort }, prompt)} disabled={busy || !picked || !prompt.trim()} className={CTA}><StateIcon kind="start" />Continue with {picked || 'model'}</button>
+            <button onClick={onWait} disabled={busy} className={BUTTON_INSET}>Wait for reset</button>
+          </div>
+        </>
+      ) : (
+        <p className="mt-1 flex items-center gap-1 text-meta text-muted"><StateIcon kind="doc" className="size-2" /><span className="min-w-0 truncate" title={m.file}>Context: {m.file}</span>
+          <button onClick={onOpen} className={`${BUTTON_INSET} ml-auto`}>Open</button>
+        </p>
+      )}
     </Card>
   );
 }
