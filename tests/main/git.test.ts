@@ -62,6 +62,14 @@ function committed(files: Record<string, string>): string {
 
 const rows = async (dir: string) => (await status(dir)).entries.map((e) => `${e.x}${e.y} ${e.rel}`);
 
+test('status ignores a repository fsmonitor command', async () => {
+  const dir = committed({ 'a.txt': 'a\n' });
+  sh(dir, 'config', 'core.fsmonitor', 'touch fsmonitor-hit');
+  put(dir, 'a.txt', 'changed\n');
+  expect(await rows(dir)).toContain('.M a.txt');
+  expect(existsSync(join(dir, 'fsmonitor-hit'))).toBe(false);
+});
+
 test('status lists modified, staged, untracked and the branch', async () => {
   const dir = committed({ 'a.txt': 'a\n', 'b.txt': 'b\n' });
   put(dir, 'a.txt', 'a2\n');

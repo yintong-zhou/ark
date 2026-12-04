@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest';
 import { assignFaces, FACES, HEAD_FACE, nextFace } from '@shared/avatars';
 
-test('there are 24 gallery faces and the head face is not one of them', () => {
-  expect(FACES).toHaveLength(24);
+test('there are 10 gallery faces and the head face is not one of them', () => {
+  expect(FACES).toHaveLength(10);
   expect(FACES[0]).toBe('face-01');
-  expect(FACES[23]).toBe('face-24');
+  expect(FACES[9]).toBe('face-10');
   expect(FACES).not.toContain(HEAD_FACE);
 });
 
@@ -26,5 +26,9 @@ test('30 agents all get a face', () => {
   const agents: { id: string; avatar?: string }[] = Array.from({ length: 30 }, (_, i) => ({ id: `a${String(i).padStart(2, '0')}` }));
   const out = assignFaces(agents);
   expect(out.every((a) => FACES.includes(a.avatar!))).toBe(true);
-  expect(new Set(out.slice(0, 24).map((a) => a.avatar)).size).toBe(24);
+  expect(new Set(out.slice(0, 10).map((a) => a.avatar)).size).toBe(10);
+});
+
+test('legacy face ids count toward their mapped image', () => {
+  expect(nextFace(['face-11'])).toBe('face-02');
 });

@@ -137,20 +137,7 @@ test('Claude read-only agent: --tools whitelist keeps skills loading', async () 
   }
 }, 200_000);
 
-test('Codex build agent: curl asks for approval and deny ends the turn', async () => {
+test('Codex build agent refuses Ask without a complete approval gate', async () => {
   const dir = repo('codex-repo');
-  const { chatId } = await runner.startAgent(agent('codex', []), dir, 'build');
-  try {
-    const events = await run(
-      chatId,
-      'Run `curl https://example.com` in the shell, with escalated permissions (sandbox_permissions require_escalated), and tell me the result.',
-      () => false,
-    );
-    const ask = events.find((e) => e.type === 'approval');
-    expect(ask, 'Codex never asked for approval').toBeDefined();
-    expect(ask?.type === 'approval' && ask.tool).toBe('command');
-    expect(events.some((e) => e.type === 'turn')).toBe(true);
-  } finally {
-    runner.stop(chatId);
-  }
+  await expect(runner.startAgent(agent('codex', []), dir, 'build')).rejects.toThrow('require Full access');
 }, 300_000);

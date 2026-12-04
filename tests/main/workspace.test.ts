@@ -40,6 +40,13 @@ const pkg = (scripts: Record<string, string>) => {
   return d;
 };
 
+test('workspace Git operations ignore a repository fsmonitor command', async () => {
+  git(repo, 'config', 'core.fsmonitor', 'touch fsmonitor-hit');
+  writeFileSync(join(repo, 'README.md'), 'changed');
+  expect(await workspace.changes(repo)).toContain('README.md');
+  expect(existsSync(join(repo, 'fsmonitor-hit'))).toBe(false);
+});
+
 test('head is undefined for a repo with no commit and for a plain folder', async () => {
   const empty = join(root, 'empty');
   mkdirSync(empty);

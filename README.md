@@ -57,16 +57,16 @@ Ark keeps a catalog of agents. Each agent is a Markdown file in `%APPDATA%\ark\a
 editor and keep it in Git. It has a role prompt, an engine (Claude Code or Codex), and the list of skills it may use.
 
 - **Head of Staff**: Ark has a built-in coordinator. The catalog starts empty; create agents or add a team before starting a thread.
-- **Import**: copy agents from `~/.claude/agents` and from Claude Code plugins into the catalog.
+- **Import**: copy agents from `~/.claude/agents` and from Claude Code plugins installed under `~/.claude` into the catalog.
 - **New agent**: choose a profile image, alias, role and unique username, then set its task, model, file permissions, skills and system prompt. Lock a model when it must always be used.
 - **Draft with AI**: describe an agent in one sentence and a light-tier agent writes a draft for you to approve.
 - **Write with AI / Improve with AI**: beside the system prompt. A light, read-only writer builds the prompt from the agent's name, role, task, file permissions and skills, or improves the prompt that is already there (keeping its intent and specific instructions). The result lands in the field for you to edit before saving. It is one call to your Claude Code or Codex subscription.
 - **Faces**: each agent gets a different face from a gallery of 24 small robots, or your own image. Faces blink every few seconds, each on its own rhythm; the animation is off when Windows is set to reduce motion.
 - **Import skill**: in the Skills field of an agent (or of the Head of Staff), choose a folder with a `SKILL.md` and Ark copies it to `%APPDATA%\ark\skills` (up to 200 files and 5 MB, no links followed). It shows as `Ark`, wins over an installed skill of the same name, and `Remove` sends the copy to the Recycle Bin. Only skills selected for the agent are copied into its session.
+  Automatic discovery reads skills under `~/.claude`, `~/.codex` and Ark's own skills folder. Plugins must resolve under `~/.claude`, and links must stay inside their source root; other skills can be imported explicitly.
 - **Chat**: pick an agent and a project folder and talk to it, on Claude Code or Codex.
 
-Each agent sees only its own skills. The project's own `CLAUDE.md` or `AGENTS.md` is kept, so the agent follows the
-project's rules. Your personal instructions, memory, other skills, plugins and MCP servers are left out: Claude Code's
+Each agent sees only its own skills. Ark passes Claude the project's root `CLAUDE.md`, `CLAUDE.local.md` and `.claude/CLAUDE.md` as instructions; Codex uses the project's `AGENTS.md` or `CLAUDE.md`. Your personal instructions, memory, other skills, plugins and MCP servers are left out: Claude Code's
 auto-memory is turned off, and Ark refuses to start a Codex agent while `~/.codex/AGENTS.md` (or `AGENTS.override.md`)
 exists, because Codex would load it into every session. In this step every agent is read-only, on both engines: a
 Claude agent can read the project but has no edit, write or shell tools; a Codex agent runs in a read-only sandbox.
@@ -121,8 +121,8 @@ worktrees and original folder. Running threads are paused. Add the same folder a
     **Project code consent**), test and lint commands: `npm test` / `npm run typecheck|lint|test|build`, also in a
     subfolder with `--prefix web`, `ruff check` / `ruff format --check` and `pytest`, with relative paths only and
     only a short list of harmless flags (flags that write output, set a root or load a plugin or another config need a
-    card); anything else, including compound shell commands, still shows a card. A Codex builder can't run in this
-    mode (its protocol has no complete pre-action gate), so Auto routing gives this role to Claude.
+    card); anything else, including compound shell commands, still shows a card. A Codex builder cannot run in Ask or
+    Auto because its protocol has no complete pre-action gate. Automatic routing gives this role to Claude.
   - **Full access**: the builder's tools run without approval prompts, including writes outside the worktree and network
     access. Read-only agents stay read-only in every mode.
   Threads created before this setting existed open as **Ask for approval**.
@@ -160,12 +160,10 @@ worktrees and original folder. Running threads are paused. Add the same folder a
 - **Approvals**: build agents can edit files in the worktree, but anything risky (installing packages, network commands,
   commands outside the worktree) shows an approval card with the agent, the tool and the command. **Allow** or **Deny**
   it; a card that was not answered before its turn ended shows "Expired". A thread that waits on an approval gets a badge.
-  Before every Claude session, for every role, Ark checks the project's `.claude/settings.json`. It may hold only
-  `$schema`, `permissions.deny` and `permissions.ask`; hooks, env, allow rules and the like could run commands or skip a
-  card. Anything else, or a file that is not valid JSON, stops the session and the error names the file and the keys.
-  When Claude lists project skills or `.claude/commands`, they are refused the same way, by folder and by name. A
-  project `CLAUDE.md` (or a file it imports) with an `@` import outside the project, such as `@~/.claude/notes.md`, also
-  blocks Claude agents in that project until you remove the import; Codex is not affected.
+  Claude starts in safe mode, and non-Full sessions also use restricted mode to ignore mutable project settings.
+  Ark still checks `.claude/settings.json` before startup and rejects unsafe keys. It supplies the agent's selected
+  skills as private files and checks startup for unexpected skills and plugins. A project `CLAUDE.md` (or a file it
+  imports) with an `@` import outside the project also blocks Claude agents; Codex is not affected.
 - **Project code consent**: outside Full access, the first time Ark would run the project's checks in a thread, a card
   "Developer wants to use this repository's code" asks once. **Allow**: Ark runs the checks after each builder turn,
   and the Claude builder's check commands need no card. **Deny**: Ark runs no checks (the thread says so) and each check
@@ -189,15 +187,14 @@ handed off to a fresh one at 40% of its context by default (change it per engine
 and status line live there too), so a thread can run for a long time.
 
 `npm run test:live` also starts a real thread on the light tier and checks that the Head of Staff answers with a team
-proposal or a question, and runs the approval round trip (deny and allow) with a Claude build agent, and a deny with a
-Codex build agent.
+proposal or a question, runs the approval round trip (deny and allow) with a Claude build agent, and checks that a
+Codex builder is refused in Ask mode.
 
-Known limits: Claude Code reloads `.claude/settings.json` while a session runs. Ark checks the file only when a session
-starts, so a hook written into it during a session is not caught until the next fresh session. An edit by the developer
-gets an approval card, but a check command that writes the file would not. Claude also loads nested `CLAUDE.md` files
-and nested `.claude/skills` folders as it works with files in subfolders, after Ark's start-time import scan and init
-skill check. Those checks do not catch these later loads or `.claude/rules` symlinks to files outside the project.
-These behaviors have not been verified live.
+Claude safe mode disables automatic project instruction and skill discovery, including nested `CLAUDE.md` files and
+`.claude/rules`. Ark supplies the root instructions and the agent's selected skills explicitly; native skill slash
+commands are unavailable. Root instruction imports on their own line are expanded inside the project. Claude Code must
+support `--safe-mode` and `--restricted`; older versions that do not support them cannot start an isolated session.
+Managed organization hooks remain outside Ark's control. The isolation behavior has not been verified with a paid turn.
 
 Known limit: Ark does not rely on Codex's experimental skill roots (codex-cli 0.132.0 lacks them, 0.167.0 has them
 again). It turns off every skill Codex finds and gives a Codex agent its own skills as a list (name, description, file)

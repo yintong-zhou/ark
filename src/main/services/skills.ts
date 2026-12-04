@@ -1,5 +1,5 @@
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 import { splitFrontmatter } from '@shared/agent-file';
 import type { SkillSource } from '@shared/types';
 import { obj, str } from './json';
@@ -10,6 +10,16 @@ export const ARK_PLUGIN = 'ark-agent';
 
 export type SkillEntry = { name: string; folder: string; dir: string; source: SkillSource; description: string };
 export type SkillRoots = { claudeConfigDir: string; home: string; codexHome: string; ark: string };
+
+/** Follow links before reading discovered content, including plugin installation paths. */
+export function insideRoot(root: string, path: string): boolean {
+  try {
+    const rel = relative(realpathSync(root), realpathSync(path));
+    return rel !== '..' && !rel.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`) && !isAbsolute(rel);
+  } catch {
+    return false;
+  }
+}
 
 /** Only bundled adaptations enter session instructions; installed skill bodies and hooks are not loaded here. */
 export function threadStyleInstructions(agent: AgentDef, index: SkillEntry[]): { instructions: string; warnings: string[] } {
@@ -138,7 +148,9 @@ function description(dir: string): string {
 export function pluginInstalls(claudeConfigDir: string): { plugin: string; installPath: string }[] {
   let plugins: Record<string, unknown> | undefined;
   try {
-    plugins = obj(obj(JSON.parse(readFileSync(join(claudeConfigDir, 'plugins', 'installed_plugins.json'), 'utf8')))?.plugins);
+    const file = join(claudeConfigDir, 'plugins', 'installed_plugins.json');
+    if (!insideRoot(claudeConfigDir, file)) return [];
+    plugins = obj(obj(JSON.parse(readFileSync(file, 'utf8')))?.plugins);
   } catch {
     return [];
   }
@@ -147,7 +159,7 @@ export function pluginInstalls(claudeConfigDir: string): { plugin: string; insta
     const installs = (Array.isArray(list) ? list : []).map(obj).filter((i) => i !== undefined);
     const pick = installs.find((i) => i.scope === 'user') ?? installs[installs.length - 1];
     const installPath = str(pick?.installPath);
-    if (installPath) out.push({ plugin: key.split('@')[0], installPath });
+    if (installPath && insideRoot(claudeConfigDir, installPath)) out.push({ plugin: key.split('@')[0], installPath });
   }
   return out;
 }
@@ -156,30 +168,33 @@ export function pluginInstalls(claudeConfigDir: string): { plugin: string; insta
 export function indexSkills(roots: SkillRoots): SkillEntry[] {
   const seen = new Set<string>();
   const out: SkillEntry[] = [];
-  const scan = (base: string, source: SkillSource, prefix = '') => {
+  const scan = (base: string, root: string, source: SkillSource, prefix = '') => {
+    if (!insideRoot(root, base)) return;
     for (const folder of skillDirs(base)) {
       if (source === 'codex-user' && folder.startsWith('.')) continue;
       // Imported skills: plain folders with a safe name only (no links, no .import-* staging leftovers).
       if (source === 'ark') { try { arkSkillDir(folder, base); } catch { continue; } }
       const name = prefix + folder;
       if (seen.has(name)) continue;
-      seen.add(name);
       const dir = join(base, folder);
+      if (!insideRoot(root, dir) || !insideRoot(root, join(dir, 'SKILL.md'))) continue;
+      seen.add(name);
       out.push({ name, folder, dir, source, description: description(dir) });
     }
   };
-  scan(roots.ark, 'ark');
-  scan(join(roots.claudeConfigDir, 'skills'), 'claude-user');
-  for (const p of pluginInstalls(roots.claudeConfigDir)) scan(join(p.installPath, 'skills'), 'claude-plugin', `${p.plugin}:`);
-  scan(join(roots.home, '.agents', 'skills'), 'agents-user');
-  scan(join(roots.codexHome, 'skills'), 'codex-user');
-  scan(join(roots.codexHome, 'skills', '.system'), 'codex-system');
+  scan(roots.ark, roots.ark, 'ark');
+  scan(join(roots.claudeConfigDir, 'skills'), roots.claudeConfigDir, 'claude-user');
+  for (const p of pluginInstalls(roots.claudeConfigDir)) scan(join(p.installPath, 'skills'), roots.claudeConfigDir, 'claude-plugin', `${p.plugin}:`);
+  scan(join(roots.codexHome, 'skills'), roots.codexHome, 'codex-user');
+  scan(join(roots.codexHome, 'skills', '.system'), roots.codexHome, 'codex-system');
   return out;
 }
 
 export function personalSkills(roots: SkillRoots): SkillEntry[] {
   const base = join(roots.claudeConfigDir, 'skills');
-  return skillDirs(base).map((folder) => ({ name: folder, folder, dir: join(base, folder), source: 'claude-user', description: description(join(base, folder)) }));
+  if (!insideRoot(roots.claudeConfigDir, base)) return [];
+  return skillDirs(base).filter((folder) => insideRoot(roots.claudeConfigDir, join(base, folder, 'SKILL.md')))
+    .map((folder) => ({ name: folder, folder, dir: join(base, folder), source: 'claude-user', description: description(join(base, folder)) }));
 }
 
 /**

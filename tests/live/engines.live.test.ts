@@ -5,7 +5,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, expect, test } from 'vitest';
 import type { ChatEvent } from '@shared/types';
-import { claudeArgs, claudeEnv, cleanEnv } from '../../src/main/services/engines/isolation';
+import { claudeArgs, claudeEnv, cleanEnv, codexSkillsSection } from '../../src/main/services/engines/isolation';
 import { codexModels, startCodexSession } from '../../src/main/services/engines/codex-session';
 import { startClaudeSession } from '../../src/main/services/engines/claude-session';
 import { CLAUDE_TIER_MODEL, codexTierModel } from '../../src/main/services/engines/models';
@@ -81,7 +81,7 @@ test('Claude Code: only the agent\'s skills, project rules kept', async () => {
   const pluginDir = join(tmp, 'claude-plugin');
   const { folders } = buildSkillFolder('claude-plugin', pluginDir, names, index);
   const roleFile = join(tmp, 'role.md');
-  writeFileSync(roleFile, 'You are Probe.\n');
+  writeFileSync(roleFile, `You are Probe.\nYour project marker is ${MARKER}.\n\n${codexSkillsSection(join(pluginDir, 'skills'), folders)}`);
 
   let tools: unknown; // system/init tools: the read-only guarantee is that no write or shell tool is offered
   const session = startClaudeSession({
@@ -89,7 +89,7 @@ test('Claude Code: only the agent\'s skills, project rules kept', async () => {
     cwd: project('claude-project'),
     args: claudeArgs({ model: CLAUDE_TIER_MODEL.light, roleFile, pluginDir, permissions: 'read-only' }),
     env: claudeEnv(process.env),
-    expectedFolders: folders,
+    expectedFolders: [],
     forbidden,
     spawn: tee((l) => {
       if (l.type === 'system' && l.subtype === 'init') {
@@ -170,7 +170,7 @@ test('a Claude turn reports its usage window', async () => {
   const exe = await which('claude');
   expect(exe, 'claude is not installed').toBeDefined();
   const pluginDir = join(tmp, 'claude-limits-plugin');
-  const { folders } = buildSkillFolder('claude-plugin', pluginDir, names, index);
+  buildSkillFolder('claude-plugin', pluginDir, names, index);
   const roleFile = join(tmp, 'role-limits.md');
   writeFileSync(roleFile, 'You are Probe. Reply in one short line.\n');
   const raw: string[] = [];
@@ -179,7 +179,7 @@ test('a Claude turn reports its usage window', async () => {
     cwd: project('claude-limits'),
     args: claudeArgs({ model: CLAUDE_TIER_MODEL.light, roleFile, pluginDir, permissions: 'read-only' }),
     env: claudeEnv(process.env),
-    expectedFolders: folders,
+    expectedFolders: [],
     forbidden: new Set(),
     spawn: tee((l) => {
       if (l.type === 'rate_limit_event') raw.push(JSON.stringify(l));

@@ -19,9 +19,9 @@ beforeAll(() => {
   const claude = join(root, 'claude');
   const home = join(root, 'home');
   const codex = join(root, 'codex');
-  const A = join(root, 'plugins', 'A');
-  B = join(root, 'plugins', 'B');
-  const X = join(root, 'plugins', 'X');
+  const A = join(claude, 'plugins', 'A');
+  B = join(claude, 'plugins', 'B');
+  const X = join(claude, 'plugins', 'X');
   skill(join(claude, 'skills', 'handoff'), 'Hand off work');
   mkdirSync(join(claude, 'skills', 'empty'), { recursive: true });
   skill(join(B, 'skills', 'writing-plans'), 'Write plans');
@@ -49,10 +49,10 @@ beforeAll(() => {
 
 const names = () => indexSkills(roots).map((s) => s.name);
 
-test('indexes every source', () => {
+test('indexes allowed sources and excludes .agents', () => {
   const idx = indexSkills(roots).filter((s) => s.name !== 'x:handoff');
-  expect(idx.map((s) => s.name)).toEqual(['handoff', 'superpowers:writing-plans', 'caveman', 'mine', 'imagegen']);
-  expect(idx.map((s) => s.source)).toEqual(['claude-user', 'claude-plugin', 'agents-user', 'codex-user', 'codex-system']);
+  expect(idx.map((s) => s.name)).toEqual(['handoff', 'superpowers:writing-plans', 'mine', 'imagegen']);
+  expect(idx.map((s) => s.source)).toEqual(['claude-user', 'claude-plugin', 'codex-user', 'codex-system']);
   expect(idx[1].dir.startsWith(B)).toBe(true);
 });
 
@@ -69,13 +69,22 @@ test('skips folders without SKILL.md', () => {
 test('reads the description', () => {
   const idx = indexSkills(roots);
   expect(idx.find((s) => s.name === 'handoff')?.description).toBe('Hand off work');
-  expect(idx.find((s) => s.name === 'caveman')?.description).toBe('');
+  expect(idx.find((s) => s.name === 'mine')?.description).toBe('');
 });
 
 test('a missing installed_plugins.json means no plugin skills', () => {
   const idx = indexSkills({ ...roots, claudeConfigDir: join(root, 'nowhere') });
   expect(idx.some((s) => s.source === 'claude-plugin')).toBe(false);
-  expect(idx.map((s) => s.name)).toContain('caveman');
+  expect(idx.map((s) => s.name)).toContain('mine');
+});
+
+test('ignores plugin installations outside the Claude configuration root', () => {
+  const claude = join(root, 'outside-plugin-config');
+  const outside = join(root, 'outside-plugin');
+  skill(join(outside, 'skills', 'untrusted'));
+  mkdirSync(join(claude, 'plugins'), { recursive: true });
+  writeFileSync(join(claude, 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: { 'x@x': [{ installPath: outside }] } }));
+  expect(indexSkills({ ...roots, claudeConfigDir: claude }).some((s) => s.name === 'x:untrusted')).toBe(false);
 });
 
 test('claude-plugin layout writes plugin.json and copies only the requested skills', () => {
@@ -91,8 +100,8 @@ test('claude-plugin layout writes plugin.json and copies only the requested skil
 
 test('codex-root layout copies under the target', () => {
   const target = join(root, 'out-codex');
-  buildSkillFolder('codex-root', target, ['caveman'], indexSkills(roots));
-  expect(existsSync(join(target, 'caveman', 'SKILL.md'))).toBe(true);
+  buildSkillFolder('codex-root', target, ['mine'], indexSkills(roots));
+  expect(existsSync(join(target, 'mine', 'SKILL.md'))).toBe(true);
 });
 
 test('reports skills that are not installed', () => {
@@ -106,13 +115,17 @@ test('rejects two skills with the same folder', () => {
   );
 });
 
-test('copies a symlinked skill folder as a real folder', () => {
-  const src = join(root, 'real-skill');
-  skill(src, 'Linked');
+test('copies an in-root symlinked skill folder as a real folder and excludes external links', () => {
   const home = join(root, 'home-link');
-  mkdirSync(join(home, '.agents', 'skills'), { recursive: true });
-  symlinkSync(src, join(home, '.agents', 'skills', 'linked'), 'junction'); // junction: no privilege needed on Windows
-  const index = indexSkills({ claudeConfigDir: join(root, 'nowhere'), home, codexHome: join(root, 'nowhere'), ark: join(root, 'nowhere') });
+  const codex = join(home, '.codex');
+  const src = join(codex, 'real-skill');
+  skill(src, 'Linked');
+  const outside = join(root, 'outside-skill');
+  skill(outside, 'Outside');
+  mkdirSync(join(codex, 'skills'), { recursive: true });
+  symlinkSync(src, join(codex, 'skills', 'linked'), 'junction');
+  symlinkSync(outside, join(codex, 'skills', 'outside'), 'junction');
+  const index = indexSkills({ claudeConfigDir: join(root, 'nowhere'), home, codexHome: codex, ark: join(root, 'nowhere') });
   expect(index.map((s) => s.name)).toEqual(['linked']);
   const target = join(root, 'out-link');
   buildSkillFolder('codex-root', target, ['linked'], index);

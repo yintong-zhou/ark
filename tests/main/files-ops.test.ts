@@ -1,8 +1,14 @@
+import * as fs from 'node:fs';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createEntry, listDir, readText, renameEntry, statFile, trashEntry, writeText } from '../../src/main/services/files/ops';
+
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  return { ...actual, readdirSync: vi.fn(actual.readdirSync) };
+});
 
 let dir: string;
 let outside: string;
@@ -38,11 +44,23 @@ test('listDir puts folders first, sorts case-insensitively, hides .git, marks li
 });
 
 test('listDir caps a huge folder at 5000 entries', () => {
-  mkdirSync(join(dir, 'big'));
-  for (let i = 0; i < 5001; i++) writeFileSync(join(dir, 'big', `f${i}`), '');
-  const l = listDir(dir, 'big');
-  expect(l.entries).toHaveLength(5000);
-  expect(l.truncated).toBe(true);
+  const entry = (name: string) => ({ name, isDirectory: () => false, isSymbolicLink: () => false });
+  const entries = Array.from({ length: 5001 }, (_, i) => entry(`f${String(i).padStart(4, '0')}`));
+  const read = vi.mocked(fs.readdirSync);
+  try {
+    read.mockReturnValueOnce([...entries.slice(0, 5000), entry('.git')] as never);
+    const exact = listDir(dir, '');
+    expect(exact.entries).toHaveLength(5000);
+    expect(exact.truncated).toBe(false);
+    read.mockReturnValueOnce([...entries.reverse(), entry('.git')] as never);
+    const listing = listDir(dir, '');
+    expect(listing.entries).toHaveLength(5000);
+    expect(listing.truncated).toBe(true);
+    expect(listing.entries[0].name).toBe('f0000');
+    expect(listing.entries[4999].name).toBe('f4999');
+  } finally {
+    read.mockRestore();
+  }
 });
 
 test('readText reads UTF-8 text with its mtime', () => {

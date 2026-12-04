@@ -85,7 +85,7 @@ test('refuses unsafe ids', () => {
 
 function fixtureClaude(): string {
   const cfg = join(root, 'claude');
-  const install = join(root, 'plugin-install');
+  const install = join(cfg, 'plugin-install');
   mkdirSync(join(cfg, 'agents'), { recursive: true });
   mkdirSync(join(cfg, 'plugins'), { recursive: true });
   mkdirSync(join(install, 'agents'), { recursive: true });
@@ -105,6 +105,15 @@ test('finds plugin agents through installed_plugins.json', () => {
     { name: 'code-reviewer', source: 'agent-skills' },
   ]);
   expect(importableAgents(join(root, 'nowhere'))).toEqual([]);
+});
+
+test('does not import agents from a plugin outside the Claude configuration root', () => {
+  const cfg = fixtureClaude();
+  const outside = join(root, 'plugin-outside');
+  mkdirSync(join(outside, 'agents'), { recursive: true });
+  writeFileSync(join(outside, 'agents', 'external.md'), '---\nname: external\n---\nbody');
+  writeFileSync(join(cfg, 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: { 'x@x': [{ installPath: outside }] } }));
+  expect(importableAgents(cfg).map((a) => a.name)).toEqual(['mine']);
 });
 
 test('imports a Claude agent', () => {

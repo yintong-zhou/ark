@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
-import { StateIcon } from './StateIcons';
 import { formatSize, kindOf, type Attachment, type Upload } from '@shared/attachments';
-import { CloseIcon } from './Icons';
+import { CloseIcon, StateIcon } from './Icons';
 
 /** The bytes of files the user picked, in the shape the IPC takes. */
 export const toUploads = (files: File[]): Promise<Upload[]> =>

@@ -1,5 +1,5 @@
+import { StateIcon } from './Icons';
 import { useState, type ReactNode } from 'react';
-import { StateIcon } from './StateIcons';
 import type { AgentDef } from '@shared/agent-file';
 import { MANAGER, type BuildPhase, type Control, type PhaseStep, type Roles, type ThreadMessage } from '@shared/thread';
 import { parsePhases } from '@shared/plan';

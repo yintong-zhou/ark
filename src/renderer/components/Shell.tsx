@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { loadSize, saveSize } from '../saved';
-import { CloseIcon } from './Icons';
-import { StateIcon } from './StateIcons';
+import { CloseIcon, StateIcon } from './Icons';
 import { Highlight, LayoutGroup } from '../motion';
 
 /** The pane that holds the work. Panes manage their own scrolling. */

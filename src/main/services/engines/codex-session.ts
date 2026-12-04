@@ -65,7 +65,7 @@ async function checkSandbox(c: AppServerClient, cwd: string, probe: string): Pro
  * with all of them denied, verify that none is enabled, and only then start the thread. The agent's own
  * skills are not loaded by Codex (0.132.0 cannot add a skill root): they are listed in its instructions.
  * Any violation or failed request closes the client and rejects (no retry, no fallback).
- * A build session writes inside its folder and asks Ark before anything else (approval events).
+ * Build sessions require explicit Full access; other sessions remain read-only.
  */
 export async function startCodexSession(o: {
   exe: string;
@@ -80,9 +80,9 @@ export async function startCodexSession(o: {
   permissionMode?: PermissionMode;
   spawn?: SpawnFn;
 }): Promise<EngineSession> {
-  // on-request does not gate destructive commands inside the workspace; never misrepresent it as Auto review.
-  if (o.permissions === 'build' && o.permissionMode === 'auto') {
-    throw new Error('Auto build requires a complete pre-execution approval gate, unavailable in this Codex protocol. Choose Ask for approval or Full access, or use a Claude developer.');
+  // on-request does not gate every destructive command inside the workspace.
+  if (o.permissions === 'build' && o.permissionMode !== 'full') {
+    throw new Error('Codex builds require Full access because this protocol cannot approve every risky action. Use a Claude developer for Ask for approval or Approve for me.');
   }
   const full = o.permissions === 'build' && o.permissionMode === 'full';
   const open = (args: string[]) => AppServerClient.open(o.exe, args, { cwd: o.cwd, env: o.env, spawn: o.spawn });
@@ -112,8 +112,8 @@ export async function startCodexSession(o: {
     const t = await client.request('thread/start', {
       model: o.model,
       cwd: o.cwd,
-      approvalPolicy: full ? 'never' : o.permissions === 'build' ? 'on-request' : 'never',
-      sandbox: full ? 'danger-full-access' : o.permissions === 'build' ? 'workspace-write' : 'read-only',
+      approvalPolicy: 'never',
+      sandbox: full ? 'danger-full-access' : 'read-only',
       developerInstructions: section ? `${o.instructions}\n\n${section}` : o.instructions,
     });
     const id = str(obj(obj(t)?.thread)?.id);

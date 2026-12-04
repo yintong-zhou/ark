@@ -111,10 +111,22 @@ test("starts Claude with only the agent's skills and its role file", async () =>
   const dir = join(sessionsDir(), started.chatId);
   expect(started).toMatchObject({ engine: 'claude', model: 'haiku' });
   expect(readdirSync(join(dir, 'plugin', 'skills'))).toEqual(['alpha']);
-  expect(readFileSync(join(dir, 'role.md'), 'utf8')).toBe('You are a tester.');
+  expect(readFileSync(join(dir, 'role.md'), 'utf8')).toContain('You are a tester.');
+  expect(readFileSync(join(dir, 'role.md'), 'utf8')).toContain('alpha:');
   const o = t.claudeCalls[0];
   expect(o.args).toEqual(claudeArgs({ model: 'haiku', roleFile: join(dir, 'role.md'), pluginDir: join(dir, 'plugin'), permissions: 'read-only' }));
-  expect(o).toMatchObject({ exe: 'C:\\bin\\claude.exe', cwd: project, expectedFolders: ['alpha'], env: { X: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' } });
+  expect(o).toMatchObject({ exe: 'C:\\bin\\claude.exe', cwd: project, expectedFolders: [], env: { X: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' } });
+});
+
+test('passes root Claude instructions and private skill paths explicitly in safe mode', async () => {
+  writeFileSync(join(project, 'CLAUDE.md'), '@rules.md\n');
+  writeFileSync(join(project, 'rules.md'), 'Project rule sentinel');
+  const t = setup();
+  const started = await t.runner.start('tester', project);
+  const text = readFileSync(join(sessionsDir(), started.chatId, 'role.md'), 'utf8');
+  expect(text).toContain('Project rule sentinel');
+  expect(text).toContain(join('plugin', 'skills', 'alpha', 'SKILL.md'));
+  expect(t.claudeCalls[0].expectedFolders).toEqual([]);
 });
 
 test('refuses an agent whose skill is not installed', async () => {
@@ -436,7 +448,7 @@ test('a personal skill hidden by an imported one of the same name is still forbi
   const personal: SkillEntry = { ...imported, dir: join(root, 'claude', 'skills', 'handoff'), source: 'claude-user' };
   const t = setup({ skills: [imported], personal: [personal], agent: agent({ skills: ['handoff'] }) });
   await t.runner.start('tester', project);
-  expect(t.claudeCalls[0].expectedFolders).toEqual(['handoff']); // Ark's copy, loaded as ark-agent:handoff
+  expect(t.claudeCalls[0].expectedFolders).toEqual([]); // Ark's copy is supplied as a private file
   expect((t.claudeCalls[0].forbidden as Set<string>).has('handoff')).toBe(true); // the user's own, loaded bare, is a violation
 });
 
@@ -447,7 +459,7 @@ test.each(['claude', 'codex'] as const)('thread style instructions reach %s with
   const instructions = engine === 'claude' ? readFileSync(join(dir, 'role.md'), 'utf8') : String(t.codexCalls[0].instructions);
   expect(instructions).toContain('Humanizer');
   expect(instructions).toContain('specific');
-  expect(engine === 'claude' ? t.claudeCalls[0].expectedFolders : t.codexCalls[0].expectedFolders).toEqual(['alpha']);
+  expect(engine === 'claude' ? t.claudeCalls[0].expectedFolders : t.codexCalls[0].expectedFolders).toEqual(engine === 'claude' ? [] : ['alpha']);
 });
 
 test.each(['claude', 'codex'] as const)('technical thread roles receive usable Ponytail guidance on %s', async (engine) => {
@@ -467,7 +479,7 @@ test.each(['claude', 'codex'] as const)('reports unavailable technical styles an
   expect(instructions).not.toContain('SECRET_SENTINEL');
   expect(instructions).toContain('Ponytail');
   expect(started.skillWarnings).toEqual(expect.arrayContaining([expect.stringContaining('i-have-adhd')]));
-  expect(engine === 'claude' ? t.claudeCalls[0].expectedFolders : t.codexCalls[0].expectedFolders).toEqual(['alpha']);
+  expect(engine === 'claude' ? t.claudeCalls[0].expectedFolders : t.codexCalls[0].expectedFolders).toEqual(engine === 'claude' ? [] : ['alpha']);
   const privateRoot = engine === 'claude' ? join(sessionsDir(), started.chatId, 'plugin', 'skills') : join(sessionsDir(), started.chatId, 'skills');
   expect(readdirSync(privateRoot)).toEqual(['alpha']);
   if (engine === 'claude') expect((t.claudeCalls[0].args as string[]).join(' ')).not.toContain('SECRET_SENTINEL');

@@ -3,7 +3,7 @@ import { dirname, join, resolve } from 'node:path';
 import { splitFrontmatter, type Permissions } from '@shared/agent-file';
 import type { PermissionMode } from '@shared/permissions';
 import { obj, str } from '../json';
-import { ARK_PLUGIN } from '../skills';
+import { ARK_PLUGIN, insideRoot } from '../skills';
 
 /** Env vars that tie a child to the Claude Code session Ark itself may be running in. */
 export const STRIPPED_ENV = [
@@ -39,8 +39,8 @@ export function claudeEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 }
 
 /**
- * Claude Code: only the project's settings, no MCP, only our plugin, and a tool whitelist: read-only
- * agents get no edit, write or shell; build agents get them, with prompts routed to Ark over stdio,
+ * Claude Code: safe mode disables automatic customizations; non-Full sessions also ignore mutable project settings.
+ * Agents read their own copied skills as files. Read-only agents get no edit, write or shell; builders get them,
  * except, in Ask, the exact `checks` commands (given only once the user allowed project code).
  */
 export function claudeArgs(o: { model: string; roleFile: string; pluginDir: string; permissions: Permissions; permissionMode?: PermissionMode; checks?: string[] }): string[] {
@@ -52,22 +52,22 @@ export function claudeArgs(o: { model: string; roleFile: string; pluginDir: stri
     '--output-format',
     'stream-json',
     '--verbose',
-    '--setting-sources',
-    'project',
+    '--safe-mode',
+    ...(o.permissions !== 'build' || o.permissionMode !== 'full' ? ['--restricted'] : []),
     '--strict-mcp-config',
-    '--plugin-dir',
-    o.pluginDir,
+    '--add-dir',
+    join(o.pluginDir, 'skills'),
     '--model',
     o.model,
     '--append-system-prompt-file',
     o.roleFile,
     ...(o.permissions === 'build'
-      ? ['--tools', 'Read,Glob,Grep,Skill,Edit,Write,Bash,PowerShell', ...(o.permissionMode === 'full'
+      ? ['--tools', 'Read,Glob,Grep,Edit,Write,Bash,PowerShell', ...(o.permissionMode === 'full'
           ? ['--dangerously-skip-permissions']
           : o.permissionMode === 'auto'
-            ? ['--allowedTools', 'Skill', '--permission-mode', 'default', '--permission-prompt-tool', 'stdio']
+            ? ['--permission-mode', 'default', '--permission-prompt-tool', 'stdio']
             : [...(rules.length ? ['--allowedTools', ...rules] : []), '--permission-mode', 'acceptEdits', '--permission-prompt-tool', 'stdio'])]
-      : ['--tools', 'Read,Glob,Grep,Skill']),
+      : ['--tools', 'Read,Glob,Grep']),
   ];
 }
 
@@ -83,6 +83,7 @@ const SETTINGS_PERMISSIONS = new Set(['deny', 'ask']);
 export function claudeSettingsProblem(dir: string): string | undefined {
   const file = join(dir, '.claude', 'settings.json');
   if (!existsSync(file)) return undefined;
+  if (!insideRoot(dir, file)) return `${file} resolves outside the project. Remove the link, then try again.`;
   let s: Record<string, unknown> | undefined;
   try {
     s = obj(JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))); // editors on Windows write a BOM
@@ -109,6 +110,7 @@ export function projectSkillNames(projectDir: string): string[] {
   const names: string[] = [];
   const ls = (dir: string) => {
     try {
+      if (!insideRoot(projectDir, dir)) return [];
       return readdirSync(dir, { withFileTypes: true });
     } catch {
       return []; // no such folder
@@ -118,7 +120,9 @@ export function projectSkillNames(projectDir: string): string[] {
     if (!e.isDirectory() && !e.isSymbolicLink()) continue;
     names.push(e.name);
     try {
-      const n = splitFrontmatter(readFileSync(join(projectDir, '.claude', 'skills', e.name, 'SKILL.md'), 'utf8'))?.data.name;
+      const file = join(projectDir, '.claude', 'skills', e.name, 'SKILL.md');
+      if (!insideRoot(projectDir, file)) continue;
+      const n = splitFrontmatter(readFileSync(file, 'utf8'))?.data.name;
       if (typeof n === 'string') names.push(n);
     } catch {
       // no readable SKILL.md: the folder name is still forbidden

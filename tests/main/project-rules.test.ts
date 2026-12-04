@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { claudeImportProblem, codexProjectRules } from '../../src/main/services/engines/project-rules';
+import { claudeImportProblem, claudeProjectRules, codexProjectRules } from '../../src/main/services/engines/project-rules';
 
 const project = (files: Record<string, string>): string => {
   const dir = mkdtempSync(join(tmpdir(), 'ark-rules-'));
@@ -16,6 +16,15 @@ test('nothing when AGENTS.md exists', () => {
 
 test('nothing when there is no CLAUDE.md', () => {
   expect(codexProjectRules(project({}))).toBeUndefined();
+});
+
+test('Claude receives validated root instructions and imports, but not nested instructions', () => {
+  const dir = project({ 'AGENTS.md': 'codex only', 'CLAUDE.md': '@rules.md', 'CLAUDE.local.md': 'local', 'rules.md': 'shared' });
+  mkdirSync(join(dir, '.claude'));
+  writeFileSync(join(dir, '.claude', 'CLAUDE.md'), 'project');
+  mkdirSync(join(dir, 'nested'));
+  writeFileSync(join(dir, 'nested', 'CLAUDE.md'), 'not automatically loaded');
+  expect(claudeProjectRules(dir)).toBe('shared\n\nlocal\n\nproject');
 });
 
 test('inlines @imports of CLAUDE.md', () => {

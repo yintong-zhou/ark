@@ -1,6 +1,6 @@
+import { StateIcon } from './Icons';
 import { activityLabel, type ThreadActivity } from '@shared/activity';
 import type { AgentDef } from '@shared/agent-file';
-import { StateIcon } from './StateIcons';
 import { MANAGER, type Thread, type ThreadMessage } from '@shared/thread';
 import { agentState, lastModel, taskLine, tokensBy, tokensByAgent, windowLines, type AgentState } from '@shared/thread-view';
 import { useActivity } from '../hooks/useActivity';

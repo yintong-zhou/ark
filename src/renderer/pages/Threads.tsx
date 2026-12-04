@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { StateIcon } from '../components/StateIcons';
 import type { AgentDef } from '@shared/agent-file';
 import { findDocumentLink, threadDocumentRoots } from '@shared/document-link';
 import { rootKey, type RootRef } from '@shared/files';
@@ -14,7 +13,7 @@ import { DiffView } from '../components/DiffView';
 import { Editor } from '../components/Editor';
 import { FileTree } from '../components/FileTree';
 import { GitView } from '../components/GitView';
-import { AgentsIcon, CloseIcon, ExplorerIcon, GitBranchIcon, PlusIcon, ThreadIcon, TrashIcon } from '../components/Icons';
+import { AgentsIcon, CloseIcon, ExplorerIcon, GitBranchIcon, PlusIcon, ThreadIcon, TrashIcon, StateIcon } from '../components/Icons';
 import { Empty, PaneHeader } from '../components/Page';
 import { loadFlag, saveFlag } from '../saved';
 import { Main, Pill, Presence, Sidebar, SideLabel, SideRow } from '../components/Shell';

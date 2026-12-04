@@ -18,9 +18,9 @@ test('capacity preferences apply to either provider, expired windows do not coun
   expect(chooseThreadEngine('project-manager', 'other', {}, { claude: window(95, 90) }, 'auto', now)).toBe('claude');
 });
 
-test('Auto developer uses the engine with a complete gate; other modes favor Codex', () => {
+test('Ask and Auto builders use the engine with a complete gate; Full can use Codex', () => {
   expect(chooseThreadEngine('developer', 'builder', {}, {}, 'auto', now)).toBe('claude');
-  expect(chooseThreadEngine('developer', 'builder', {}, {}, 'ask', now)).toBe('codex');
+  expect(chooseThreadEngine('developer', 'builder', {}, {}, 'ask', now)).toBe('claude');
   expect(chooseThreadEngine('developer', 'builder', {}, {}, 'full', now)).toBe('codex');
 });
 
@@ -32,6 +32,6 @@ test('runner honors preference only for Auto and falls back to the installed eng
 
 test('a builder in Approve for me always runs on Claude', () => {
   expect(chooseThreadEngine('forge', 'builder', {}, {}, 'auto', 0)).toBe('claude');
-  expect(chooseThreadEngine('forge', 'builder', {}, {}, 'ask', 0)).toBe('codex');
+  expect(chooseThreadEngine('forge', 'builder', {}, {}, 'ask', 0)).toBe('claude');
   expect(chooseThreadEngine('pm', 'other', {}, {}, 'ask', 0)).toBe('claude');
 });

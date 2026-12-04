@@ -26,8 +26,17 @@ const isInside = (root: string, p: string): boolean => {
  */
 export function codexProjectRules(projectDir: string): string | undefined {
   if (existsSync(join(projectDir, 'AGENTS.md'))) return undefined;
-  const claude = join(projectDir, 'CLAUDE.md');
-  if (!isFile(claude)) return undefined;
+  return projectRules(projectDir, ['CLAUDE.md']);
+}
+
+/** Claude safe mode does not auto-load project instructions; pass the validated root files explicitly. */
+export function claudeProjectRules(projectDir: string): string | undefined {
+  return projectRules(projectDir, ['CLAUDE.md', 'CLAUDE.local.md', '.claude/CLAUDE.md']);
+}
+
+function projectRules(projectDir: string, names: string[]): string | undefined {
+  const files = names.map((name) => join(projectDir, name)).filter(isFile);
+  if (!files.length) return undefined;
   const root = realpathSync(projectDir);
   const expand = (file: string, depth: number): string => {
     const text = readFileSync(file, 'utf8');
@@ -45,9 +54,8 @@ export function codexProjectRules(projectDir: string): string | undefined {
       .join('\n')
       .trimEnd();
   };
-  const top = realpathSync(claude);
-  if (!isInside(root, top)) return undefined; // a CLAUDE.md that is a link to a file outside the project
-  return expand(top, 0);
+  const texts = files.map((file) => realpathSync(file)).filter((file) => isInside(root, file)).map((file) => expand(file, 0));
+  return texts.length ? texts.join('\n\n') : undefined;
 }
 
 const IMPORT_DEPTH = 5; // scan one extra hop beyond Claude Code's documented four (fail closed)

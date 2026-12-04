@@ -1,17 +1,17 @@
-import { expect, test } from 'vitest';
+﻿import { expect, test } from 'vitest';
 import { validateAgent } from '@shared/agent-file';
 import { checkProposal } from '@shared/roles';
 import { IT_SERVICES_AGENTS } from '../../src/main/services/it-services';
 
 const get = (id: string) => IT_SERVICES_AGENTS.find((a) => a.id === id);
 
-test('14 valid profiles, each with alias, role and its own face', () => {
+test('14 valid profiles, each with alias, role and a gallery face', () => {
   expect(IT_SERVICES_AGENTS).toHaveLength(14);
   for (const a of IT_SERVICES_AGENTS) {
     expect(validateAgent(a), a.id).toMatchObject({ ok: true });
     expect(a.name).toBe(`${a.alias} - ${a.role}`);
   }
-  expect(new Set(IT_SERVICES_AGENTS.map((a) => a.avatar)).size).toBe(14);
+  expect(new Set(IT_SERVICES_AGENTS.map((a) => a.avatar)).size).toBe(10);
 });
 
 test('the three developers build, everyone else advises', () => {

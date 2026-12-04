@@ -18,7 +18,7 @@ function exec(dir: string, args: string[], opts: Opts, encoding: 'utf8' | 'buffe
   return new Promise((resolve, reject) => {
     const child = execFile(
       'git',
-      ['-c', `core.hooksPath=${NO_HOOKS}`, ...args],
+      ['-c', `core.hooksPath=${NO_HOOKS}`, '-c', 'core.fsmonitor=false', ...args],
       {
         cwd: dir,
         // LC_ALL=C: Git's messages stay English even with a translation installed, because callers match some of them.

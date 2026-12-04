@@ -68,9 +68,9 @@ test('Full access is explicit and only applies to a developer build', async () =
   session.stop();
 });
 
-test('Auto build refuses a Codex protocol without a complete pre-execution gate', async () => {
+test.each(['auto', 'ask', undefined] as const)('non-Full build (%s) refuses a Codex protocol without a complete pre-execution gate', async (permissionMode) => {
   const fake = fakeAppServer(handlers());
-  await expect(startCodexSession({ ...opts(fake.spawn), permissions: 'build', permissionMode: 'auto' })).rejects.toThrow('Auto build');
+  await expect(startCodexSession({ ...opts(fake.spawn), permissions: 'build', permissionMode })).rejects.toThrow('require Full access');
   expect(fake.requests.some((r) => r.method === 'thread/start')).toBe(false);
 });
 
@@ -456,10 +456,10 @@ test('sends an attached image as a data URL after the text', async () => {
 
 const sentLines = (fake: ReturnType<typeof fakeAppServer>) => fake.children[1].written().map((l) => JSON.parse(l) as Record<string, unknown>);
 
-test('a build session starts workspace-write on-request and turns command approvals into events', async () => {
+test('a Full build session handles unexpected command approvals', async () => {
   const fake = fakeAppServer(handlers());
-  const s = await startCodexSession({ ...opts(fake.spawn), permissions: 'build' });
-  expect(fake.requests.find((r) => r.method === 'thread/start')?.params).toMatchObject({ approvalPolicy: 'on-request', sandbox: 'workspace-write' });
+  const s = await startCodexSession({ ...opts(fake.spawn), permissions: 'build', permissionMode: 'full' });
+  expect(fake.requests.find((r) => r.method === 'thread/start')?.params).toMatchObject({ approvalPolicy: 'never', sandbox: 'danger-full-access' });
   const events: ChatEvent[] = [];
   s.onEvent((e) => events.push(e));
   fake.children[1].emitLine({ id: 7, method: 'item/commandExecution/requestApproval', params: { command: 'curl x', cwd: 'D:\\p' } });
@@ -476,7 +476,7 @@ test('a build session starts workspace-write on-request and turns command approv
 
 test('pending Codex approvals are dropped on turn/completed', async () => {
   const fake = fakeAppServer(handlers());
-  const s = await startCodexSession({ ...opts(fake.spawn), permissions: 'build' });
+  const s = await startCodexSession({ ...opts(fake.spawn), permissions: 'build', permissionMode: 'full' });
   fake.children[1].emitLine({ id: 9, method: 'item/commandExecution/requestApproval', params: { command: 'x' } });
   await flush();
   fake.notify('turn/completed', { turn: { status: 'completed' } });
@@ -486,7 +486,7 @@ test('pending Codex approvals are dropped on turn/completed', async () => {
 
 test('a build session still refuses other server requests with -32601', async () => {
   const fake = fakeAppServer(handlers());
-  await startCodexSession({ ...opts(fake.spawn), permissions: 'build' });
+  await startCodexSession({ ...opts(fake.spawn), permissions: 'build', permissionMode: 'full' });
   fake.children[1].emitLine({ id: 5, method: 'item/permissions/requestApproval', params: {} });
   await flush();
   expect(sentLines(fake)).toContainEqual({ id: 5, error: { code: -32601, message: 'Method not supported by Ark' } });

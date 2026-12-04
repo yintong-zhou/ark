@@ -4,7 +4,7 @@ import { MotionConfig, type Transition } from 'motion/react';
 /**
  * The same motion language as the app: one easing curve and three durations. Motion only explains
  * something (what arrived, where a selection went, how a figure changed) and never loops, except
- * the speaking dot and the agents' blinking. `reducedMotion="user"` turns transforms off.
+ * the speaking dot and the slime avatars. `reducedMotion="user"` turns transforms off.
  */
 export const EASE = [0.22, 1, 0.36, 1] as const;
 export const FAST: Transition = { duration: 0.12, ease: EASE };

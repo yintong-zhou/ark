@@ -12,8 +12,8 @@ export function chooseThreadEngine(
   role: string, job: ThreadJob, assignments: Record<string, EngineAssignment>, windows: Partial<Record<EngineId, Windows | undefined>>,
   mode: PermissionMode, nowSec: number,
 ): EngineId {
-  // Codex's on-request policy cannot implement Ark's complete Auto gate for a writable session.
-  if (job === 'builder' && mode === 'auto') return 'claude';
+  // Codex cannot guarantee pre-execution approvals for a writable session.
+  if (job === 'builder' && mode !== 'full') return 'claude';
   const limited = (engine: EngineId) => claudeLimited(windows[engine], nowSec);
   if (limited('claude') !== limited('codex')) return limited('claude') ? 'codex' : 'claude';
   const others = Object.entries(assignments).filter(([id]) => id !== role).map(([, a]) => a.engine);

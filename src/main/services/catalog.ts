@@ -5,7 +5,7 @@ import { assignFaces } from '@shared/avatars';
 import type { CatalogList, ImportableAgent, TeamInfo } from '@shared/types';
 import { writeAtomic } from './files';
 import { READY_TEAMS, type ReadyTeam } from './teams';
-import { pluginInstalls } from './skills';
+import { insideRoot, pluginInstalls } from './skills';
 
 const SAFE_ID = AGENT_ID_RE;
 const mdFiles = (dir: string): string[] => {
@@ -120,7 +120,8 @@ export class Catalog {
 export function importableAgents(claudeConfigDir: string): ImportableAgent[] {
   const out: ImportableAgent[] = [];
   const scan = (base: string, source: string) => {
-    for (const f of mdFiles(base).sort()) out.push({ path: join(base, f), name: f.slice(0, -3), source });
+    if (!insideRoot(claudeConfigDir, base)) return;
+    for (const f of mdFiles(base).sort()) if (insideRoot(claudeConfigDir, join(base, f))) out.push({ path: join(base, f), name: f.slice(0, -3), source });
   };
   scan(join(claudeConfigDir, 'agents'), 'Claude Code');
   for (const p of pluginInstalls(claudeConfigDir)) scan(join(p.installPath, 'agents'), p.plugin);

@@ -1,5 +1,5 @@
+import { Disclosure } from './Icons';
 import { useEffect, useRef, useState } from 'react';
-import { Disclosure } from './StateIcons';
 import { rootKey, type RootRef } from '@shared/files';
 import type { GitBranches, GitStatus, ThreadGit, WorktreeRow } from '@shared/git';
 import type { Thread } from '@shared/thread';

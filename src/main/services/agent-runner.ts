@@ -8,9 +8,9 @@ import type { ChatEvent, ChatStarted, EngineInfo, EnginesConfig, TurnResult } fr
 import type { Catalog } from './catalog';
 import type { startClaudeSession } from './engines/claude-session';
 import type { startCodexSession } from './engines/codex-session';
-import { ancestorInstructions, checkCodexPersonal, claudeArgs, claudeEnv, claudeSettingsProblem, IsolationError, projectSkillNames } from './engines/isolation';
+import { ancestorInstructions, checkCodexPersonal, claudeArgs, claudeEnv, claudeSettingsProblem, codexSkillsSection, IsolationError, projectSkillNames } from './engines/isolation';
 import { CLAUDE_TIER_MODEL, CODEX_TIER_EFFORT, codexTierModel, resolveRun, type CodexModel } from './engines/models';
-import { claudeImportProblem, codexProjectRules } from './engines/project-rules';
+import { claudeImportProblem, claudeProjectRules, codexProjectRules } from './engines/project-rules';
 import type { EngineSession } from './engines/session';
 import { buildSkillFolder, threadStyleInstructions, type SkillEntry } from './skills';
 import { workspace } from './threads/workspace';
@@ -92,7 +92,9 @@ export class AgentRunner {
         const built = buildSkillFolder('claude-plugin', pluginDir, agent.skills, index);
         missingCheck(built.missing);
         const roleFile = join(dir, 'role.md');
-        writeFileSync(roleFile, prompt);
+        const rules = claudeProjectRules(projectDir);
+        const skillSection = codexSkillsSection(join(pluginDir, 'skills'), built.folders);
+        writeFileSync(roleFile, [prompt, ...(rules ? [`# Project instructions\n\n${rules}`] : []), ...(skillSection ? [skillSection] : [])].join('\n\n'));
         model = plan.model ?? CLAUDE_TIER_MODEL[plan.tier];
         // What the engine must not load: the user's own Claude skills and the project's.
         // Claude lists skills by frontmatter name, so forbid both the folder and the name.
@@ -104,7 +106,7 @@ export class AgentRunner {
           cwd: projectDir,
           args: claudeArgs({ model, roleFile, pluginDir, permissions, permissionMode, checks: permissions === 'build' && projectCode ? workspace.checkCommands(projectDir) : [] }),
           env: claudeEnv(this.deps.env()),
-          expectedFolders: built.folders,
+          expectedFolders: [],
           forbidden,
           projectCommands,
         });

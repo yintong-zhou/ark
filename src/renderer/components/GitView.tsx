@@ -1,5 +1,4 @@
 import { useCallback, useState, type ReactNode } from 'react';
-import { Disclosure } from './StateIcons';
 import { rootKey, type RootRef } from '@shared/files';
 import type { Thread } from '@shared/thread';
 import { commitState, GIT_BUSY, groups, letter, type GitEntry, type GitSide, type GitStatus } from '@shared/git';
@@ -7,7 +6,7 @@ import { act, refresh, useGit } from '../git/status-store';
 import { BranchMenu, ThreadBranchSection, WorktreesSection } from './GitSections';
 import { EntryIcon } from './EntryIcon';
 import { confirmAction } from './Confirm';
-import { ArrowIcon, DiscardIcon, FetchIcon, FileIcon, GitBranchIcon, MinusIcon, PlusIcon, PullIcon, PushIcon, RefreshIcon } from './Icons';
+import { ArrowIcon, DiscardIcon, FetchIcon, FileIcon, GitBranchIcon, MinusIcon, PlusIcon, PullIcon, PushIcon, RefreshIcon, Disclosure } from './Icons';
 import { GitDivergence } from './GitDivergence';
 import { Menu, type MenuItem } from './Menu';
 import { BUTTON_INSET, FIELD } from './ui';

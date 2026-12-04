@@ -1,5 +1,4 @@
 import { useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
-import { Disclosure } from './StateIcons';
 import { joinRel, parentOf, type FileEntry, type RootRef } from '@shared/files';
 import { changedDirs, letter } from '@shared/git';
 import { expand, toggle, useTree } from '../files/tree-store';
@@ -7,7 +6,7 @@ import { useGit } from '../git/status-store';
 import { Menu, type MenuItem } from './Menu';
 import { EntryIcon } from './EntryIcon';
 import { confirmAction } from './Confirm';
-import { NewFileIcon, NewFolderIcon } from './Icons';
+import { NewFileIcon, NewFolderIcon, Disclosure } from './Icons';
 
 type Props = {
   root: RootRef;

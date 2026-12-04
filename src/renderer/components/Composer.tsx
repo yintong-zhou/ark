@@ -1,11 +1,10 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { StateIcon } from './StateIcons';
 import { ACCEPT, checkUploads } from '@shared/attachments';
 import { activeToken } from '@shared/tokens';
 import { Staged } from './Attachments';
 import { AgentAvatar } from './Avatar';
 import { EmojiPicker } from './EmojiPicker';
-import { PaperclipIcon, SendIcon } from './Icons';
+import { PaperclipIcon, SendIcon, StateIcon } from './Icons';
 import { CTA, CTA_ICON, ICON_BUTTON } from './ui';
 
 type Option = { key: string; insert: string; lead: ReactNode; label: string; hint?: string };

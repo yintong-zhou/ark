@@ -1,5 +1,5 @@
+import { Disclosure } from './Icons';
 import { useState } from 'react';
-import { Disclosure } from './StateIcons';
 import { Menu } from './Menu';
 import { BUTTON, BUTTON_INSET } from './ui';
 

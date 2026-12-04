@@ -96,7 +96,7 @@ function git(dir: string, args: string[], timeoutMs = 60_000): Promise<Out> {
   return new Promise((resolve) => {
     execFile(
       'git',
-      ['-c', `core.hooksPath=${NO_HOOKS}`, '-C', dir, ...args],
+      ['-c', `core.hooksPath=${NO_HOOKS}`, '-c', 'core.fsmonitor=false', '-C', dir, ...args],
       { windowsHide: true, encoding: 'utf8', maxBuffer: MAX_BUFFER, timeout: timeoutMs },
       (err, stdout, stderr) => resolve({ ok: !err, stdout, stderr }),
     );

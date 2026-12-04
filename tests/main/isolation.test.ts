@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
@@ -11,6 +11,7 @@ import {
   claudeArgs,
   claudeEnv,
   claudeSettingsProblem,
+  projectSkillNames,
   cleanEnv,
   codexArgs,
   codexSkillsSection,
@@ -45,23 +46,23 @@ test('claudeArgs is exact', () => {
     '--output-format',
     'stream-json',
     '--verbose',
-    '--setting-sources',
-    'project',
+    '--safe-mode',
+    '--restricted',
     '--strict-mcp-config',
-    '--plugin-dir',
-    'plug',
+    '--add-dir',
+    join('plug', 'skills'),
     '--model',
     'haiku',
     '--append-system-prompt-file',
     'role.md',
     '--tools',
-    'Read,Glob,Grep,Skill',
+    'Read,Glob,Grep',
   ]);
 });
 
 test('claudeArgs whitelists read-only tools', () => {
   const a = claudeArgs({ model: 'haiku', roleFile: 'r', pluginDir: 'p', permissions: 'read-only' });
-  expect(a.slice(a.indexOf('--tools'), a.indexOf('--tools') + 2)).toEqual(['--tools', 'Read,Glob,Grep,Skill']);
+  expect(a.slice(a.indexOf('--tools'), a.indexOf('--tools') + 2)).toEqual(['--tools', 'Read,Glob,Grep']);
   expect(a).not.toContain('--disallowedTools');
   expect(a).not.toContain('--permission-prompt-tool');
 });
@@ -69,10 +70,11 @@ test('claudeArgs whitelists read-only tools', () => {
 test('claudeArgs gives build agents edits, shell and stdio prompts', () => {
   const a = claudeArgs({ model: 'haiku', roleFile: 'r', pluginDir: 'p', permissions: 'build' });
   const pair = (f: string) => a.slice(a.indexOf(f), a.indexOf(f) + 2);
-  expect(pair('--tools')).toEqual(['--tools', 'Read,Glob,Grep,Skill,Edit,Write,Bash,PowerShell']);
+  expect(pair('--tools')).toEqual(['--tools', 'Read,Glob,Grep,Edit,Write,Bash,PowerShell']);
   expect(pair('--permission-mode')).toEqual(['--permission-mode', 'acceptEdits']);
   expect(pair('--permission-prompt-tool')).toEqual(['--permission-prompt-tool', 'stdio']);
-  expect(pair('--setting-sources')).toEqual(['--setting-sources', 'project']);
+  expect(a).toContain('--safe-mode');
+  expect(a).toContain('--restricted');
   expect(a).toContain('--strict-mcp-config');
 });
 
@@ -114,13 +116,15 @@ test('Auto build routes edits and commands to Ark; Full bypass never widens read
   expect(auto[auto.indexOf('--permission-mode') + 1]).toBe('default');
   expect(auto).not.toContain('acceptEdits');
   expect(auto).not.toContain('--dangerously-skip-permissions');
-  // Reads inside the worktree are allowed by default mode; a bare Read rule would allow every path on disk.
-  expect(auto[auto.indexOf('--allowedTools') + 1]).toBe('Skill');
+  expect(auto).not.toContain('--allowedTools');
   const full = claudeArgs({ ...base, permissions: 'build', permissionMode: 'full' });
   expect(full).toContain('--dangerously-skip-permissions');
+  expect(full).not.toContain('--restricted');
+  expect(full).toContain('--safe-mode');
   const read = claudeArgs({ ...base, permissions: 'read-only', permissionMode: 'full' });
   expect(read).not.toContain('--dangerously-skip-permissions');
-  expect(read[read.indexOf('--tools') + 1]).toBe('Read,Glob,Grep,Skill');
+  expect(read[read.indexOf('--tools') + 1]).toBe('Read,Glob,Grep');
+  expect(read).toContain('--restricted');
 });
 
 test('checkClaudeInit accepts a clean init', () => {
@@ -255,6 +259,18 @@ const writeSettings = (dir: string, s: unknown) => {
 
 test('claudeSettingsProblem accepts a missing file', () => {
   expect(claudeSettingsProblem(root)).toBeUndefined();
+});
+
+test('project settings and skill discovery do not follow a .claude junction outside the project', () => {
+  const project = join(root, 'project');
+  const outside = join(root, 'outside');
+  mkdirSync(project);
+  mkdirSync(join(outside, 'skills', 'secret'), { recursive: true });
+  writeFileSync(join(outside, 'settings.json'), '{}');
+  writeFileSync(join(outside, 'skills', 'secret', 'SKILL.md'), '---\nname: leaked-name\n---\n');
+  symlinkSync(outside, join(project, '.claude'), 'junction');
+  expect(claudeSettingsProblem(project)).toContain('outside the project');
+  expect(projectSkillNames(project)).toEqual([]);
 });
 
 test.each([
