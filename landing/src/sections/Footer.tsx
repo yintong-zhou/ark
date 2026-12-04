@@ -8,7 +8,7 @@ export function Footer() {
           <img src="/logo.png" alt="" width="28" height="28" className="size-7" />
           Ark
         </a>
-        <p className="text-sm text-muted">Where coding agents work together.</p>
+        <p className="text-sm text-muted">A team of agents for any kind of work.</p>
         <a href={REPO} target="_blank" rel="noreferrer" className="text-sm text-body transition-colors hover:text-ink">
           GitHub
         </a>

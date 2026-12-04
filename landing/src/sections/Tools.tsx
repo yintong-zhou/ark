@@ -95,7 +95,40 @@ const BrowserPane = () => (
   </div>
 );
 
+// The task board: press a card and it slides to the next column, the way the app moves a card between statuses.
+type Task = { id: string; title: string; agent: string; col: number };
+const COLS = ['To do', 'In progress', 'Done'];
+const TasksPane = () => {
+  const [tasks, setTasks] = useState<Task[]>([
+    { id: 'a', title: 'Draft the newsletter', agent: 'Wren', col: 1 },
+    { id: 'b', title: 'Check the offer wording', agent: 'Aegis', col: 0 },
+    { id: 'c', title: 'Write subject lines', agent: 'Quill', col: 0 },
+    { id: 'd', title: 'Agree the end date', agent: 'Maya', col: 2 },
+  ]);
+  const move = (id: string) => setTasks((all) => all.map((t) => (t.id === id ? { ...t, col: (t.col + 1) % 3 } : t)));
+  return (
+    <LayoutGroup id="board">
+      <div className="grid h-full grid-cols-3 gap-px bg-line">
+        {COLS.map((c, i) => (
+          <div key={c} className="bg-sidebar p-3">
+            <p className="text-xs tracking-[0.04em] text-muted">{c} - {tasks.filter((t) => t.col === i).length}</p>
+            <div className="mt-3 grid content-start gap-2">
+              {tasks.filter((t) => t.col === i).map((t) => (
+                <motion.button key={t.id} layout layoutId={`task-${t.id}`} transition={SLIDE} type="button" onClick={() => move(t.id)} aria-label={`${t.title}, ${c}. Move to the next column`} className="cursor-pointer rounded-card bg-raised p-3 text-left">
+                  <span className="block text-sm text-ink">{t.title}</span>
+                  <span className="mt-1 block text-xs text-muted">{t.agent}</span>
+                </motion.button>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </LayoutGroup>
+  );
+};
+
 const TABS: { id: string; label: string; icon: IconName; text: string; pane: ReactNode }[] = [
+  { id: 'tasks', label: 'Task board', icon: 'plus', text: 'Add tasks to a thread, assign them to an agent of its team and move them between To do, In progress and Done. Agents read the board on their next turn. Press a card to move it.', pane: <TasksPane /> },
   { id: 'files', label: 'Files and editor', icon: 'files', text: 'Browse the project or the thread\'s worktree and edit in Monaco, the editor of VS Code. A file the agents change reloads on its own, and a save never overwrites a newer version without your click.', pane: <FilesPane /> },
   { id: 'terminal', label: 'Terminal', icon: 'terminal', text: 'Your own shell, in PowerShell, Command Prompt or Git Bash, in a panel under the thread. Chat and run commands side by side.', pane: <TerminalPane /> },
   { id: 'git', label: 'Git', icon: 'branch', text: 'Stage, commit, switch branches and merge a thread\'s branch from the same window. Ark runs Git without project hooks, and nothing runs without your click.', pane: <GitPane /> },
@@ -108,7 +141,8 @@ export function Tools() {
   return (
     <Section id="tools" tone="content">
       <Intro title="Everything beside the thread.">
-        Follow the work without leaving Ark: the files, a terminal, Git and a browser for the project's dev server.
+        Follow the work without leaving Ark: a task board, the files, a terminal, Git and a browser for the project's dev server. The last three are there
+        for when the work is code.
       </Intro>
       <div className="mt-12 grid grid-cols-1 gap-8 lg:grid-cols-[320px_1fr] lg:gap-12">
         <div className="min-w-0">
