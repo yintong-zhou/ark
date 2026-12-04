@@ -77,7 +77,6 @@ function AgentUsage({ a, state, now, mode }: { a: AgentStatus; state: UsageState
         <>
           <Bar label="5 hours" wide pct={five.kind === 'live' ? shownPct(five.pct, mode) : undefined} />
           <Reading title="5-hour window" w={a.fiveHour} now={now} mode={mode} />
-          <span aria-hidden className="h-1.5 w-px bg-divider" />
           <Reading title="Weekly window" w={a.weekly} now={now} mode={mode} />
           {age && <span className="flex items-center gap-0.5 text-muted" title={`Reading from ${age} ago`}><ClockIcon />{age}</span>}
         </>
