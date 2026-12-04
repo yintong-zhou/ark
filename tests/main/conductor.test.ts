@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import type { AgentDef } from '@shared/agent-file';
 import { MANAGER, type Thread, type ThreadMessage } from '@shared/thread';
+import { LimitError } from '@shared/limit';
 import { HEAD } from '../../src/main/services/head-of-staff';
 import type { ImageInput } from '@shared/attachments';
 import type { ChatEvent, TokenCount, TurnResult, UsageWindow } from '@shared/types';
@@ -44,8 +45,10 @@ function fakeRunner() {
     stopped: [] as string[],
     gate: undefined as Promise<void> | undefined, // when set, startAgent waits for it
     reports: { engine: 'claude' as 'claude' | 'codex', rerouted: false }, // what startAgent says about the engine
-    startAgent: async (agent: AgentDef, dir: string, permissions?: string, mode?: string, _engine?: string, projectCode?: boolean) => {
+    choices: [] as unknown[], // the engine, model and effort each start was given after a usage limit
+    startAgent: async (agent: AgentDef, dir: string, permissions?: string, mode?: string, _engine?: string, projectCode?: boolean, choice?: unknown) => {
       r.started.push(agent);
+      r.choices.push(choice);
       r.codes.push({ id: agent.id, mode, projectCode });
       r.starts.push({ id: agent.id, dir, permissions: permissions ?? 'read-only' });
       await r.gate;
@@ -435,6 +438,42 @@ test('a paused hard turn leaves no bumped session behind', async () => {
   c.send(t.id, '@planner hello');
   await idle();
   expect(runner.started.filter((a) => a.id === 'planner').map((a) => a.tier)).toEqual(['heavy', 'standard']);
+});
+
+test('a usage limit shows the limit card with resume notes; continuing restarts the agent on the picked model', async () => {
+  const t = await planning('Build a landing page');
+  runner.reply(MANAGER, ark({ next: 'planner' }));
+  runner.reply('planner', new LimitError("You've hit your limit", 'claude', { usedPct: 100, resetsAt: 1793900000, minutes: 300 }));
+  await idle();
+  const card = last(t.id);
+  expect(card).toMatchObject({ kind: 'limit', agent: 'planner', engine: 'claude', window: '5-hour', resetsAt: 1793900000, engines: ['claude', 'codex'], suggestion: { engine: 'codex' } });
+  expect(thread(t.id)).toMatchObject({ status: 'waiting', waitingOn: 'planner', limitCard: card.seq });
+  const file = (card as Extract<ThreadMessage, { kind: 'limit' }>).file;
+  expect(readFileSync(file, 'utf8')).toContain('# Resume notes: Planner');
+  expect(runner.stopped).toContain(runner.turns.at(-1)!.chatId);
+
+  expect(() => c.continueAfterLimit(t.id, card.seq, { engine: 'codex', model: 'gpt-5.5', effort: 'max' }, 'go')).toThrow('Pick an engine');
+  runner.reply('planner', ark({ ask: 'Better?' }));
+  c.continueAfterLimit(t.id, card.seq, { engine: 'codex', model: 'gpt-5.5', effort: 'high' }, '@planner continue');
+  await idle();
+  expect(runner.choices.at(-1)).toEqual({ engine: 'codex', model: 'gpt-5.5', effort: 'high' });
+  expect(runner.turns.at(-1)).toMatchObject({ agent: 'planner', text: expect.stringContaining('@planner continue') });
+  expect(runner.turns.at(-1)!.text).toContain('# Resume notes: Planner'); // the fresh session gets the notes inline
+  expect(store.messages(t.id).some((m) => m.kind === 'note' && m.text === 'Planner continues on Codex (gpt-5.5, high effort).')).toBe(true);
+  expect(thread(t.id).limitCard).toBeUndefined();
+  expect(() => c.continueAfterLimit(t.id, card.seq, { engine: 'codex', model: 'gpt-5.5', effort: 'high' }, 'again')).toThrow('no longer pending');
+});
+
+test('waiting for the reset closes the limit card and keeps the agent on its engine', async () => {
+  const t = await planning('Build a landing page');
+  runner.reply(MANAGER, ark({ next: 'planner' }));
+  runner.reply('planner', new LimitError('usage limit reached', 'codex'));
+  await idle();
+  const seq = thread(t.id).limitCard!;
+  c.waitForLimit(t.id, seq);
+  expect(thread(t.id).limitCard).toBeUndefined();
+  expect(thread(t.id).choices).toBeUndefined();
+  expect(last(t.id)).toMatchObject({ kind: 'note', text: 'Waiting for the limit to reset. Send a message to continue.' });
 });
 
 test('engine error then retry', async () => {
@@ -1015,6 +1054,18 @@ async function developing() {
   await until(() => devTurns().length === 1);
   return { id, devChat: devTurns()[0].chatId };
 }
+
+test('outside Full access a builder never runs on a Codex choice, and its limit card offers only Claude', async () => {
+  const { id } = await planned();
+  store.save({ ...thread(id), choices: { developer: { engine: 'codex', model: 'gpt-6', effort: 'high' } } }); // picked while it was planning
+  await c.startDeveloper(id);
+  await until(() => devTurns().length === 1);
+  expect(runner.choices[runner.started.findLastIndex((a) => a.id === 'developer')]).toBeUndefined();
+  runner.reply('developer', new LimitError('usage limit reached', 'claude'));
+  await until(() => thread(id).limitCard !== undefined);
+  expect(last(id)).toMatchObject({ kind: 'limit', agent: 'developer', engines: ['claude'], suggestion: { engine: 'claude' } });
+  expect(() => c.continueAfterLimit(id, thread(id).limitCard!, { engine: 'codex', model: 'gpt-6', effort: 'high' }, 'go')).toThrow('Pick an engine');
+});
 
 test('an approval event adds a card and answer reaches the runner', async () => {
   const { id, devChat } = await developing();

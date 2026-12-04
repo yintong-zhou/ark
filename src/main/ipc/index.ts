@@ -374,6 +374,14 @@ export function registerIpc({ win, usage, history, statusline, userData, catalog
   handle('threads:start-developer', (id) => conductor.startDeveloper(uuid(id, 'thread')));
   handle('threads:answer', (id, n, allow) => conductor.answer(uuid(id, 'thread'), seq(n), bool(allow)));
   handle('threads:pause', (id) => conductor.pause(uuid(id, 'thread')));
+  // The choice (engine, model, effort) is checked by the conductor against the card's own list.
+  handle('threads:continue-after-limit', (id, n, choice, prompt) => conductor.continueAfterLimit(uuid(id, 'thread'), seq(n), choice, messageText(prompt)));
+  handle('threads:wait-for-limit', (id, n) => conductor.waitForLimit(uuid(id, 'thread'), seq(n)));
+  // The path comes from the card Ark wrote, never from the renderer.
+  handle('threads:open-limit-notes', async (id, n) => {
+    const err = await shell.openPath(conductor.limitFile(uuid(id, 'thread'), seq(n)));
+    if (err) throw new Error(err);
+  });
   handle('threads:get-activity', (id) => conductor.activity(uuid(id, 'thread')));
   handle('threads:save-task', (id, taskId, task) => conductor.saveTask(uuid(id, 'thread'), taskId === null ? null : uuid(taskId, 'task'), task));
   handle('threads:remove-task', (id, taskId) => conductor.removeTask(uuid(id, 'thread'), uuid(taskId, 'task')));

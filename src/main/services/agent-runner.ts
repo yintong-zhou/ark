@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { AgentDef, EngineId, Permissions } from '@shared/agent-file';
 import type { ImageInput } from '@shared/attachments';
 import type { PermissionMode } from '@shared/permissions';
+import { LimitError, type LimitChoice } from '@shared/limit';
 import type { ChatEvent, ChatStarted, EngineInfo, EnginesConfig, TurnResult } from '@shared/types';
 import type { Catalog } from './catalog';
 import type { startClaudeSession } from './engines/claude-session';
@@ -56,8 +57,12 @@ export class AgentRunner {
     return this.startAgent(agent, projectDir, 'read-only', mode);
   }
 
-  /** `projectCode`: the user allowed the repository's checks in this thread, so a Claude build session may run them without a card. */
-  async startAgent(agent: AgentDef, projectDir: string, permissions: Permissions = 'read-only', permissionMode: PermissionMode = 'ask', preferredEngine?: EngineId, projectCode = false): Promise<ChatStarted> {
+  /**
+   * `projectCode`: the user allowed the repository's checks in this thread, so a Claude build session may run them without a card.
+   * `choice`: the engine, model and effort the user picked after a usage limit; it replaces the agent's own setting.
+   */
+  async startAgent(def: AgentDef, projectDir: string, permissions: Permissions = 'read-only', permissionMode: PermissionMode = 'ask', preferredEngine?: EngineId, projectCode = false, choice?: LimitChoice): Promise<ChatStarted> {
+    const agent: AgentDef = choice ? { ...def, engine: { kind: 'model', engine: choice.engine, model: choice.model } } : def;
     const engines = await this.deps.engines();
     if (this.stopping) throw new Error('Ark is closing');
     const info = (id: EngineId) => engines.find((e) => e.id === id);
@@ -104,7 +109,7 @@ export class AgentRunner {
         session = this.deps.startClaude({
           exe,
           cwd: projectDir,
-          args: claudeArgs({ model, roleFile, pluginDir, permissions, permissionMode, checks: permissions === 'build' && projectCode ? workspace.checkCommands(projectDir) : [] }),
+          args: claudeArgs({ model, effort: choice?.effort, roleFile, pluginDir, permissions, permissionMode, checks: permissions === 'build' && projectCode ? workspace.checkCommands(projectDir) : [] }),
           env: claudeEnv(this.deps.env()),
           expectedFolders: [],
           forbidden,
@@ -128,7 +133,7 @@ export class AgentRunner {
           privateRoot,
           expectedFolders: built.folders,
           model,
-          effort: CODEX_TIER_EFFORT[plan.tier],
+          effort: choice?.effort ?? CODEX_TIER_EFFORT[plan.tier],
           instructions: rules ? `${prompt}\n\n# Project instructions\n\n${rules}` : prompt,
           permissions,
           permissionMode,
@@ -174,7 +179,7 @@ export class AgentRunner {
           if (id !== chatId) return;
           if (e.type === 'message') parts.push(e.text);
           else if (e.type === 'turn') resolve({ text: parts.join('\n\n'), model: e.model, tokens: e.tokens, contextWindow: e.contextWindow, contextUsed: e.contextUsed });
-          else if (e.type === 'error') reject(new Error(e.detail)); // approvals are neither text nor an error
+          else if (e.type === 'error') reject(e.kind === 'limit' ? new LimitError(e.detail, e.engine, e.window) : new Error(e.detail)); // approvals are neither text nor an error
         });
         timer = setTimeout(() => reject(new Error(timeoutMessage)), timeoutMs);
         try {

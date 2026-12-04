@@ -105,6 +105,16 @@ test('a thread Auto preference starts the actual Codex engine', async () => {
   expect(t.codexCalls[0]).toMatchObject({ permissionMode: 'auto', permissions: 'read-only' });
 });
 
+test('a choice after a usage limit replaces the agent engine, model and effort', async () => {
+  const t = setup();
+  const codex = await t.runner.startAgent(t.agent, project, 'read-only', 'ask', 'claude', false, { engine: 'codex', model: 'gpt-6', effort: 'xhigh' });
+  expect(codex).toMatchObject({ engine: 'codex', model: 'gpt-6' });
+  expect(t.codexCalls[0]).toMatchObject({ model: 'gpt-6', effort: 'xhigh' });
+  await t.runner.startAgent(t.agent, project, 'read-only', 'ask', 'codex', false, { engine: 'claude', model: 'opus', effort: 'max' });
+  const args = t.claudeCalls[0].args as string[];
+  expect(args.slice(args.indexOf('--model'), args.indexOf('--model') + 4)).toEqual(['--model', 'opus', '--effort', 'max']);
+});
+
 test("starts Claude with only the agent's skills and its role file", async () => {
   const t = setup({ skills: [skill('alpha'), skill('beta')] });
   const started = await t.runner.start('tester', project);

@@ -7,7 +7,7 @@ import { tokenize } from '@shared/tokens';
 import { readable } from '../errors';
 import { Sent, toUploads } from './Attachments';
 import { AgentAvatar, Avatar } from './Avatar';
-import { ApprovalCard, Cards, PhaseCard, PlanCard } from './Cards';
+import { ApprovalCard, Cards, LimitCard, PhaseCard, PlanCard } from './Cards';
 import { Composer } from './Composer';
 import { shortModel } from './glyphs';
 import { ModelMark } from './Logos';
@@ -104,7 +104,7 @@ export function ThreadView({ thread, messages, agents, tags, onTag, onLink }: Pr
 
   // Only these kinds are drawn, so a kind added later stays hidden until it gets a card. A reaction sits under its
   // message and a decision shows on its approval card.
-  const shown = messages.filter((m) => m.kind === 'user' || m.kind === 'agent' || m.kind === 'note' || m.kind === 'phase' || m.kind === 'approval');
+  const shown = messages.filter((m) => m.kind === 'user' || m.kind === 'agent' || m.kind === 'note' || m.kind === 'phase' || m.kind === 'approval' || m.kind === 'limit');
   const rows = shown.map((m, i) => ({ m, first: startsGroup(shown[i - 1], m) }));
 
   return (
@@ -145,6 +145,22 @@ export function ThreadView({ thread, messages, agents, tags, onTag, onLink }: Pr
                     decision={decisions.get(m.seq)}
                     busy={answering}
                     answer={(allow) => { setAnswering(true); void run(() => window.ark.threads.answer(thread.id, m.seq, allow)).finally(() => setAnswering(false)); }}
+                  />
+                </motion.li>
+              );
+            }
+            if (m.kind === 'limit') {
+              const busy = (fn: () => Promise<void>) => { setAnswering(true); void run(fn).finally(() => setAnswering(false)); };
+              return (
+                <motion.li key={m.seq} {...arrives(m)} className="mt-2 pl-[68px] pr-2 lg:pl-[80px] lg:pr-3">
+                  <LimitCard
+                    m={m}
+                    name={name(m.agent)}
+                    pending={thread.limitCard === m.seq}
+                    busy={answering}
+                    onContinue={(choice, prompt) => busy(() => window.ark.threads.continueAfterLimit(thread.id, m.seq, choice, prompt))}
+                    onWait={() => busy(() => window.ark.threads.waitForLimit(thread.id, m.seq))}
+                    onOpen={() => void run(() => window.ark.threads.openLimitNotes(thread.id, m.seq))}
                   />
                 </motion.li>
               );

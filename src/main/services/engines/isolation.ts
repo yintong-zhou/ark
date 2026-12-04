@@ -43,7 +43,7 @@ export function claudeEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
  * Agents read their own copied skills as files. Read-only agents get no edit, write or shell; builders get them,
  * except, in Ask, the exact `checks` commands (given only once the user allowed project code).
  */
-export function claudeArgs(o: { model: string; roleFile: string; pluginDir: string; permissions: Permissions; permissionMode?: PermissionMode; checks?: string[] }): string[] {
+export function claudeArgs(o: { model: string; effort?: string; roleFile: string; pluginDir: string; permissions: Permissions; permissionMode?: PermissionMode; checks?: string[] }): string[] {
   const rules = ['Bash', 'PowerShell'].flatMap((tool) => (o.checks ?? []).map((c) => `${tool}(${c})`));
   return [
     '-p',
@@ -59,6 +59,7 @@ export function claudeArgs(o: { model: string; roleFile: string; pluginDir: stri
     join(o.pluginDir, 'skills'),
     '--model',
     o.model,
+    ...(o.effort ? ['--effort', o.effort] : []),
     '--append-system-prompt-file',
     o.roleFile,
     ...(o.permissions === 'build'

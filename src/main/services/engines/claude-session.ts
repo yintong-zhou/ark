@@ -1,6 +1,7 @@
 import type { ChatEvent, UsageWindow } from '@shared/types';
 import { claudeAction } from '@shared/activity';
 import { num, obj, str } from '../json';
+import { isLimitText } from '@shared/limit';
 import { checkClaudeInit } from './isolation';
 import { isProjectCheck } from './approval-policy';
 import { jsonLines, nodeSpawn, spawnCommand, type EngineSession, type SpawnFn } from './session';
@@ -14,8 +15,9 @@ export function claudeRateLimit(line: Record<string, unknown>): UsageWindow | un
   const minutes = CLAUDE_WINDOW_MINUTES[str(info?.rateLimitType) ?? ''];
   const utilization = num(info?.utilization);
   const resetsAt = num(info?.resetsAt);
-  if (!minutes || utilization === undefined || resetsAt === undefined) return undefined;
-  return { usedPct: Math.round(utilization * 100), resetsAt, minutes };
+  const rejected = info?.status === 'rejected'; // a refused turn: the window is full even when no figure came with it
+  if (!minutes || resetsAt === undefined || (utilization === undefined && !rejected)) return undefined;
+  return { usedPct: rejected ? 100 : Math.round(utilization! * 100), resetsAt, minutes };
 }
 
 /**
@@ -42,6 +44,7 @@ export function startClaudeSession(o: {
   let model = '';
   let lastRequest: number | undefined; // context filled by the turn's last request (the final assistant event)
   let stderr = '';
+  let refused: UsageWindow | undefined; // the window a rate_limit_event marked as rejected during this turn
   const pending = new Map<string, { input: Record<string, unknown>; tool: string }>();
   let shellStateKnown = true; // arbitrary approved commands can change cwd, aliases or the shell environment
 
@@ -51,7 +54,8 @@ export function startClaudeSession(o: {
     ended = true;
     busy = false;
     pending.clear();
-    emit({ type: 'error', kind: 'exit', detail: stderr.trim() || `exit code ${code}` });
+    const detail = stderr.trim() || `exit code ${code}`;
+    emit(isLimitText(stderr) ? { type: 'error', kind: 'limit', engine: 'claude', detail } : { type: 'error', kind: 'exit', detail });
   });
 
   jsonLines(child.stdout, (line) => {
@@ -71,6 +75,7 @@ export function startClaudeSession(o: {
     } else if (line.type === 'rate_limit_event') {
       const w = claudeRateLimit(line);
       if (w) emit({ type: 'limits', engine: 'claude', windows: [w] });
+      if (w && obj(line.rate_limit_info)?.status === 'rejected') refused = w;
     } else if (!checked) {
       // Output before any init means the check never ran: same as a failed check.
       if (line.type === 'assistant' || line.type === 'result' || line.type === 'control_request') isolationStop('no init event');
@@ -104,9 +109,13 @@ export function startClaudeSession(o: {
     } else if (line.type === 'result') {
       busy = false;
       pending.clear();
-      if (line.subtype !== 'success') {
-        emit({ type: 'error', kind: 'engine', detail: str(line.subtype) ?? 'unknown result' });
-        return;
+      const window = refused;
+      refused = undefined;
+      // A usage limit comes back as subtype success with is_error and the limit text as the result.
+      if (line.subtype !== 'success' || line.is_error === true) {
+        const detail = str(line.result) || (str(line.subtype) ?? 'unknown result');
+        if (window || isLimitText(str(line.result))) return emit({ type: 'error', kind: 'limit', engine: 'claude', detail, window });
+        return emit({ type: 'error', kind: 'engine', detail: line.subtype !== 'success' ? (str(line.subtype) ?? 'unknown result') : detail });
       }
       const u = obj(line.usage);
       const cached = num(u?.cache_read_input_tokens) ?? 0;
@@ -127,6 +136,7 @@ export function startClaudeSession(o: {
       if (busy) throw new Error('busy');
       busy = true;
       lastRequest = undefined;
+      refused = undefined;
       const pictures = images.map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.mime, data: i.data } }));
       const msg = { type: 'user', message: { role: 'user', content: [...pictures, { type: 'text', text }] } };
       child.stdin.write(JSON.stringify(msg) + '\n');

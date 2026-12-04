@@ -390,3 +390,34 @@ test('rate_limit_event without a usable window emits nothing', async () => {
   expect(events.some((e) => e.type === 'limits')).toBe(false);
   expect(events.some((e) => e.type === 'turn')).toBe(true);
 });
+
+test('a usage-limit result is a limit error, not the agent reply', async () => {
+  const { child, session, events } = start();
+  session.send('hi');
+  child.emitLine(init);
+  child.emitLine({ type: 'assistant', message: { content: [{ type: 'text', text: "You've hit your limit · resets 6pm" }] } });
+  child.emitLine({ ...result, is_error: true, result: "You've hit your limit · resets 6pm" });
+  await flush();
+  expect(events.at(-1)).toEqual({ type: 'error', kind: 'limit', engine: 'claude', detail: "You've hit your limit · resets 6pm", window: undefined });
+  expect(events.some((e) => e.type === 'turn')).toBe(false);
+  expect(session.busy).toBe(false);
+});
+
+test('a rejected rate_limit_event names the window of the refused turn', async () => {
+  const { child, session, events } = start();
+  session.send('hi');
+  child.emitLine(init);
+  child.emitLine({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'seven_day', resetsAt: 1793900000 } });
+  child.emitLine({ ...result, is_error: true, result: 'Rate limited' });
+  await flush();
+  expect(events.at(-1)).toEqual({ type: 'error', kind: 'limit', engine: 'claude', detail: 'Rate limited', window: { usedPct: 100, resetsAt: 1793900000, minutes: 10080 } });
+});
+
+test('another is_error result is an engine error with its text', async () => {
+  const { child, session, events } = start();
+  session.send('hi');
+  child.emitLine(init);
+  child.emitLine({ ...result, is_error: true, result: 'API Error: 500' });
+  await flush();
+  expect(events).toEqual([{ type: 'error', kind: 'engine', detail: 'API Error: 500' }]);
+});

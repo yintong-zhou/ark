@@ -194,6 +194,21 @@ export class ThreadStore {
     return file;
   }
 
+  /** Path of the thread's plan file (it may not exist yet). */
+  planFile(id: string): string {
+    return join(this.dir(id), 'plan.md');
+  }
+
+  /** Ark's resume notes for an agent a usage limit stopped; returns the file's path. */
+  writeResume(id: string, agent: string, text: string): string {
+    if (!/^[\w-]+$/.test(agent)) throw new Error('Unknown agent');
+    const d = this.dir(id);
+    mkdirSync(d, { recursive: true });
+    const file = join(d, `resume-${agent}.md`);
+    writeAtomic(file, text);
+    return file;
+  }
+
   /** After a crash or close: a thread left `running` has no live sessions any more. */
   recover(): void {
     for (const listed of this.threads()) {

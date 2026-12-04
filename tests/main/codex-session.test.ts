@@ -512,3 +512,17 @@ test('account/rateLimits/updated becomes a limits event', async () => {
   await flush();
   expect(events).toEqual([{ type: 'limits', engine: 'codex', windows: [{ usedPct: 16, resetsAt: 1793988408, minutes: 10080 }] }]);
 });
+
+test('a turn the usage limit refused is a limit error with the fullest window', async () => {
+  const fake = fakeAppServer(handlers());
+  const session = await startCodexSession(opts(fake.spawn));
+  const events: ChatEvent[] = [];
+  session.onEvent((e) => events.push(e));
+  session.send('x');
+  await flush();
+  const future = Math.floor(Date.now() / 1000) + 3600;
+  fake.notify('account/rateLimits/updated', { rateLimits: { primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: future }, secondary: { usedPercent: 40, windowDurationMins: 10080, resetsAt: future + 1000 } } });
+  fake.notify('turn/completed', { turn: { status: 'failed', error: { message: 'Usage limit reached', codexErrorInfo: 'usageLimitExceeded' } } });
+  await flush();
+  expect(events.at(-1)).toEqual({ type: 'error', kind: 'limit', engine: 'codex', detail: 'Usage limit reached', window: { usedPct: 100, resetsAt: future, minutes: 300 } });
+});

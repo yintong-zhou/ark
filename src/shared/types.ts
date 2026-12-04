@@ -153,6 +153,9 @@ export interface ArkApi {
     /** Allows or denies a pending approval card. */
     answer(id: string, seq: number, allow: boolean): Promise<void>;
     pause(id: string): Promise<void>;
+    continueAfterLimit(id: string, seq: number, choice: import('./limit').LimitChoice, prompt: string): Promise<void>;
+    waitForLimit(id: string, seq: number): Promise<void>;
+    openLimitNotes(id: string, seq: number): Promise<void>;
     saveTask(id: string, taskId: string | null, task: TaskInput): Promise<void>;
     removeTask(id: string, taskId: string): Promise<void>;
     onUpdate(cb: (u: ThreadUpdate) => void): () => void;
@@ -265,4 +268,6 @@ export type ChatEvent =
   | { type: 'approval'; id: string; tool: string; detail: string; request?: import('./permissions').ApprovalRequest }
   | { type: 'activity'; action: ActivityAction } // transient: what the engine is doing, a category only
   | { type: 'limits'; engine: EngineId; windows: UsageWindow[] }
-  | { type: 'error'; kind: 'isolation' | 'engine' | 'exit'; detail: string };
+  | { type: 'error'; kind: 'isolation' | 'engine' | 'exit'; detail: string }
+  // the account's 5-hour or weekly window refused the turn; window is the one that did, when the engine said
+  | { type: 'error'; kind: 'limit'; engine: EngineId; detail: string; window?: UsageWindow };

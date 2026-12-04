@@ -2,7 +2,8 @@ import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Permissions } from '@shared/agent-file';
 import type { PermissionMode } from '@shared/permissions';
-import type { ChatEvent } from '@shared/types';
+import type { ChatEvent, UsageWindow } from '@shared/types';
+import { fullestWindow, isLimitText } from '@shared/limit';
 import { codexAction } from '@shared/activity';
 import { parseRateLimitsResult } from '../adapters/codex-appserver';
 import { num, obj, str } from '../json';
@@ -74,7 +75,7 @@ export async function startCodexSession(o: {
   privateRoot: string;
   expectedFolders: string[];
   model: string;
-  effort: 'low' | 'medium' | 'high';
+  effort: string;
   instructions: string;
   permissions: Permissions;
   permissionMode?: PermissionMode;
@@ -129,6 +130,7 @@ export async function startCodexSession(o: {
   let busy = false;
   let ended = false; // set by stop() or an exit: nothing more is forwarded
   let last: Record<string, unknown> | undefined;
+  let windows: UsageWindow[] = []; // the account's latest windows, to say which one refused a turn
   let contextWindow: number | undefined;
   const pending = new Map<string, (result: unknown) => void>(); // approval id -> reply
 
@@ -163,8 +165,8 @@ export async function startCodexSession(o: {
       const text = item?.type === 'agentMessage' ? str(item.text) : undefined;
       if (text) emit({ type: 'message', text });
     } else if (method === 'account/rateLimits/updated') {
-      const windows = parseRateLimitsResult(params);
-      if (windows.length) emit({ type: 'limits', engine: 'codex', windows });
+      const latest = parseRateLimitsResult(params);
+      if (latest.length) emit({ type: 'limits', engine: 'codex', windows: (windows = latest) });
     } else if (method === 'thread/tokenUsage/updated') {
       last = obj(obj(p?.tokenUsage)?.last);
       contextWindow = num(obj(p?.tokenUsage)?.modelContextWindow);
@@ -173,7 +175,11 @@ export async function startCodexSession(o: {
       pending.clear();
       const status = str(obj(p?.turn)?.status);
       if (status !== 'completed') {
-        const why = str(obj(obj(p?.turn)?.error)?.message); // only present when the turn failed
+        const error = obj(obj(p?.turn)?.error);
+        const why = str(error?.message); // only present when the turn failed
+        if (error?.codexErrorInfo === 'usageLimitExceeded' || isLimitText(why)) {
+          return emit({ type: 'error', kind: 'limit', engine: 'codex', detail: why ?? 'usage limit reached', window: fullestWindow(windows) });
+        }
         return emit({ type: 'error', kind: 'engine', detail: why ? `turn ${status ?? 'unknown'}: ${why}` : `turn ${status ?? 'unknown'}` });
       }
       emit({
@@ -209,6 +215,7 @@ export async function startCodexSession(o: {
       })().catch((e: Error) => {
         if (ended) return;
         busy = false;
+        if (isLimitText(e.message)) return emit({ type: 'error', kind: 'limit', engine: 'codex', detail: e.message, window: fullestWindow(windows) });
         emit({ type: 'error', kind: 'engine', detail: e.message });
       });
     },
