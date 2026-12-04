@@ -64,8 +64,10 @@ test('IT Services profiles match the source directory, with the human outside th
     expect(a.name).toBe(`${alias} - ${role.trim()}`);
     expect(a.prompt).toContain(`Your username is @${id}`);
     expect(a.prompt).toContain(`You report to @${manager}`);
-    expect(a.prompt).toContain('L3: propose and wait for explicit human approval');
-    expect(a.prompt).toContain('Written handoffs include objective, materials, acceptance criteria and deadline');
+    expect(a.prompt).toContain('Ask the human first');
+    expect(a.prompt).toContain('Silence is not approval');
+    expect(a.prompt).toContain('name it and say what you need: the goal, the inputs and when it is done');
+    expect(a.prompt).toContain('How you work:');
     expect(a.prompt).toContain('Code is written only during the build');
     expect(a).toMatchObject({ engine: { kind: 'auto' }, permissions: ['backend_dev', 'frontend_dev', 'mobile_dev'].includes(a.id) ? 'build' : 'read-only', skills: [] });
   }

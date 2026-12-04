@@ -1,18 +1,16 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { motion } from 'motion/react';
-import { formatEngineSetting, type AgentDef, type EngineId } from '@shared/agent-file';
+import { formatEngineSetting, type AgentDef } from '@shared/agent-file';
 import { agentProblems } from '@shared/agent-problems';
 import { assignAgent, createTeam, deleteTeam, groupAgents, renameTeam, type AgentTeams } from '@shared/agent-teams';
-import type { EngineInfo, ImportableAgent, TeamInfo, UsageState } from '@shared/types';
-import { AGENT_NAME, type Navigate } from '../agents';
-import { AgentTag } from '../components/AgentTag';
+import type { ImportableAgent, TeamInfo } from '@shared/types';
+import type { Navigate } from '../agents';
 import { AgentTeamSection } from '../components/AgentTeamSection';
 import { ReadyTeamRow } from '../components/ReadyTeamRow';
 import { confirmAction } from '../components/Confirm';
 import { AgentAvatar, forgetImage } from '../components/Avatar';
 import { EngineLogo } from '../components/Logos';
 import { Page } from '../components/Page';
-import { Select } from '../components/Select';
 import { BUTTON, CTA, INPUT } from '../components/ui';
 import { readable } from '../errors';
 import { useCatalog } from '../hooks/useCatalog';
@@ -28,8 +26,8 @@ const readOpen = (): Record<string, boolean> => {
   }
 };
 
-/** The agent catalog: engines found on this machine, import, and one row per agent. */
-export function Agents({ state, onNavigate }: { state: UsageState | null; onNavigate: Navigate }) {
+/** Settings > Agents > Catalog: the Head of Staff, the ready teams, import, and one row per agent. */
+export function Agents({ onNavigate }: { onNavigate: Navigate }) {
   const { catalog, skills, engines, head, teams, agentTeams, saveAgentTeams, error, reload } = useCatalog();
   const [importing, setImporting] = useState<ImportableAgent[] | null>(null);
   const [problem, setProblem] = useState<string>();
@@ -147,9 +145,6 @@ export function Agents({ state, onNavigate }: { state: UsageState | null; onNavi
         </>
       }
     >
-      <EngineRow engines={engines} state={state} reload={reload} />
-
-
       <section className="flex flex-col gap-1" aria-label="Ready teams">
         <h2 className="text-body">Ready teams</h2>
         <p className="max-w-[65ch] text-muted">Teams of specialists for engineering, marketing, business, sales, operations, finance, people, editorial and legal work. Add a whole team, or open one agent. Either way it is copied into your catalog, where you can edit or delete it.</p>
@@ -271,71 +266,5 @@ function Row({ a, problems, move, entrance, onNavigate }: { a: AgentDef; problem
         <button onClick={() => onNavigate({ name: 'agent-form', id: a.id })} className={BUTTON}>Edit</button>
       </div>
     </motion.li>
-  );
-}
-
-/** One line per engine, and a way to point Ark at an engine it did not find. */
-function EngineRow({ engines, state, reload }: { engines: EngineInfo[]; state: UsageState | null; reload: () => Promise<void> }) {
-  const [adding, setAdding] = useState(false);
-  const [engine, setEngine] = useState<EngineId>('claude');
-  const [path, setPath] = useState('');
-  const [problem, setProblem] = useState<string>();
-
-  const save = async () => {
-    try {
-      // main merges this into the saved config, so only the edited engine is sent
-      await window.ark.engines.save({ [engine]: { path: path.trim() } });
-      setAdding(false);
-      setPath('');
-      setProblem(undefined);
-      await reload();
-    } catch (e) {
-      setProblem(readable(e));
-    }
-  };
-
-  return (
-    <section className="flex flex-col gap-1">
-      <div className="flex items-baseline justify-between">
-        <h2 className="text-body">Engines on this machine</h2>
-        <button onClick={() => setAdding(!adding)} aria-expanded={adding} className="rounded-xs text-muted underline-offset-4 hover:text-secondary hover:underline">
-          Add manually
-        </button>
-      </div>
-      <ul className="flex flex-wrap gap-x-5 gap-y-1">
-        {engines.map((e) => {
-          const plan = state?.agents.find((a) => a.id === e.id)?.account?.plan;
-          return (
-            <li key={e.id} className="flex items-center gap-1">
-              <AgentTag id={e.id} />
-              <span className="text-secondary">{AGENT_NAME[e.id]}</span>
-              {e.installed ? (
-                <span className="flex gap-1 text-muted">
-                  {plan && <span>{plan}</span>}
-                  {e.version && <span>{e.version}</span>}
-                  {e.manual && <span>manual</span>}
-                </span>
-              ) : (
-                <span className="text-muted">not installed</span>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-      {adding && (
-        <div className="flex flex-wrap items-center gap-1">
-          <Select label="Engine" value={engine} onChange={(v) => setEngine(v as EngineId)} options={[{ value: 'claude', label: 'Claude Code' }, { value: 'codex', label: 'Codex' }]} />
-          <input
-            aria-label="Path"
-            value={path}
-            onChange={(e) => setPath(e.target.value)}
-            placeholder="C:\path\to\engine.exe"
-            className={`${INPUT} min-w-40 flex-1`}
-          />
-          <button onClick={save} disabled={!path.trim()} className={BUTTON}>Save</button>
-        </div>
-      )}
-      {problem && <p role="alert" className="text-muted">{problem}</p>}
-    </section>
   );
 }
