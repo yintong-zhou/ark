@@ -7,13 +7,26 @@ import { Composer } from '../components/Composer';
 import { shortModel } from '../components/glyphs';
 import { ModelMark } from '../components/Logos';
 import { Markdown } from '../components/Markdown';
-import { PaneHeader, Page } from '../components/Page';
+import { Empty, PaneHeader, Page } from '../components/Page';
+import type { Navigate } from '../agents';
 import { TokenLine } from '../components/TokenLine';
 import { BUTTON, CTA } from '../components/ui';
 import { readable } from '../errors';
 import { useChat } from '../hooks/useChat';
 import { PermissionSelect } from '../components/PermissionSelect';
 import type { PermissionMode } from '@shared/permissions';
+
+/** What the Chat area shows before an agent is picked from its list. */
+export function ChatEmpty({ onNavigate }: { onNavigate: Navigate }) {
+  return (
+    <>
+      <PaneHeader title="Chat" meta={['A private chat with one of your agents']} />
+      <Empty title="Pick an agent" action={<button onClick={() => onNavigate({ name: 'agents' })} className={BUTTON}>Open the agent catalog</button>}>
+        Choose an agent in the list to talk to it in a project folder. Agents and ready teams are managed in Settings, under Agents.
+      </Empty>
+    </>
+  );
+}
 
 /** Chat with one catalog agent, in a project folder the user picks. */
 export function Chat({ agentId }: { agentId: string }) {

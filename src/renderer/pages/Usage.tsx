@@ -54,7 +54,7 @@ export function Usage({ state, now, refresh, onNavigate }: Props) {
       {claudeInstalled && statusline !== 'connected' && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-raised p-2">
           <span>Claude Code sessions aren&apos;t reported yet.</span>
-          <button onClick={() => onNavigate({ name: 'settings' })} className={CTA}>Open settings</button>
+          <button onClick={() => onNavigate({ name: 'integrations' })} className={CTA}>Open settings</button>
         </div>
       )}
 

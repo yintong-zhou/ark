@@ -4,10 +4,9 @@ import { AGENT_NAME } from '../agents';
 import { Choice } from '../components/Choice';
 import { Page } from '../components/Page';
 import { applyTheme } from '../theme';
-import { StatuslineSection } from './StatuslineConnect';
 import { INPUT } from '../components/ui';
 
-/** Every Ark setting in one place. Engines and the Head of Staff stay in the agent catalog, next to the agents they configure. */
+/** Settings > General: appearance, the usage view and the handoff thresholds. Integrations, Usage and Agents have their own pages in the same menu. */
 
 const THEMES: [ThemeMode, string][] = [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']];
 const VIEWS: ViewMode[] = ['compact', 'detailed'];
@@ -45,7 +44,7 @@ export function Settings() {
   };
 
   return (
-    <Page title="Settings" meta={['Appearance, usage and integrations']} narrow>
+    <Page title="General" meta={['Appearance, usage view and handoff']} narrow>
       <Section title="Appearance" hint="System follows your Windows light or dark mode.">
         <Choice label="Theme" value={theme} options={THEMES} onPick={pickTheme} />
       </Section>
@@ -78,9 +77,6 @@ export function Settings() {
             </label>
           ))}
         </div>
-      </Section>
-      <Section title="Claude Code status line">
-        <StatuslineSection />
       </Section>
       {error && <p role="alert">{error}</p>}
     </Page>

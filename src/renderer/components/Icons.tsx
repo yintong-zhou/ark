@@ -1,4 +1,4 @@
-﻿import { ArrowLeft, ArrowRight, ArrowUp, ArrowDown, ArrowDownToLine, ArrowUpFromLine, ArrowDownUp, ChartBar, Clock, History, User, LayoutGrid, SquareTerminal, Globe, MessageSquareText, Files, GitBranch, Network, PanelRightOpen, PanelRightClose, SlidersHorizontal, Plus, FilePlus, FolderPlus, Minus, Undo2, File, Paperclip, Smile, Pause, X, ListChecks, Pencil, Trash2, RefreshCw, CircleArrowDown, Download, Upload, Database, ShieldAlert, ShieldCheck, ShieldOff, ChevronDown, type LucideIcon } from 'lucide-react';
+﻿import { ArrowLeft, ArrowRight, ArrowUp, ArrowDown, ArrowDownToLine, ArrowUpFromLine, ArrowDownUp, ChartBar, Clock, History, User, LayoutGrid, SquareTerminal, Globe, MessageSquareText, Files, GitBranch, Network, PanelRightOpen, PanelRightClose, SlidersHorizontal, Plus, FilePlus, FolderPlus, Minus, Undo2, File, Paperclip, Smile, Pause, X, ListChecks, Pencil, Trash2, RefreshCw, CircleArrowDown, Download, Upload, Database, ShieldAlert, ShieldCheck, ShieldOff, ChevronDown, Plug, Cpu, Bot, type LucideIcon } from 'lucide-react';
 
 export function Icon({ icon: Glyph, size = 20, className }: { icon: LucideIcon; size?: number; className?: string }) {
   return <Glyph size={size} strokeWidth={1.8} aria-hidden="true" className={className} />;
@@ -7,7 +7,7 @@ export function Icon({ icon: Glyph, size = 20, className }: { icon: LucideIcon; 
 export const ClockIcon = () => <Icon icon={Clock} size={16} />;
 export const ArrowIcon = ({ dir }: { dir: 'back' | 'forward' }) => <Icon icon={dir === 'back' ? ArrowLeft : ArrowRight} />;
 export const UsageIcon = () => <Icon icon={ChartBar} />;
-const NAV = { history: History, accounts: User, status: SquareTerminal, catalog: LayoutGrid };
+const NAV = { history: History, accounts: User, status: SquareTerminal, catalog: LayoutGrid, general: SlidersHorizontal, integrations: Plug, engines: Cpu };
 export const NavIcon = ({ kind }: { kind: keyof typeof NAV }) => <Icon icon={NAV[kind]} />;
 export const TerminalIcon = () => <Icon icon={SquareTerminal} />;
 export const GlobeIcon = () => <Icon icon={Globe} />;
@@ -17,6 +17,7 @@ export const GitBranchIcon = () => <Icon icon={GitBranch} />;
 export const BackIcon = () => <ArrowIcon dir="back" />;
 export const ForwardIcon = () => <ArrowIcon dir="forward" />;
 export const AgentsIcon = () => <Icon icon={Network} />;
+export const ChatIcon = () => <Icon icon={Bot} />;
 export const PanelRightIcon = ({ open }: { open: boolean }) => <Icon icon={open ? PanelRightClose : PanelRightOpen} />;
 export const SettingsIcon = () => <Icon icon={SlidersHorizontal} />;
 export const PlusIcon = () => <Icon icon={Plus} />;

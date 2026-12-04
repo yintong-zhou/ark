@@ -12,8 +12,8 @@ Ark is a local, open-source desktop app for Windows that brings the agents on yo
 OpenCode) into one place. Its agents are specialists for any kind of work (engineering, marketing, business, sales,
 operations, finance, people, editorial, legal), not only for code. It runs on your own subscriptions: no server, no account, nothing leaves your computer.
 
-- **[Usage](#usage-at-a-glance)**: context, 5-hour and weekly limits of each agent.
-- **[Agents](#agents)**: a catalog of role-based agents, with ready-made teams for many kinds of work.
+- **[Usage](#usage-at-a-glance)**: context, 5-hour and weekly limits of each agent (Settings > Usage).
+- **[Agents](#agents)**: a catalog of role-based agents, with ready-made teams for many kinds of work (Settings > Agents). Settings opens from the gear at the bottom of the left rail; Chat has its own icon above it.
 - **[Threads](#threads)**: a team of agents plans with you, then builds in an isolated Git worktree.
 - **[Task board](#task-board)**, **[Files and editor](#files-and-editor)**, **[Terminal](#terminal)**,
   **[Git](#git)** and **[Browser](#browser)**: the tools to follow the work without leaving Ark.
@@ -183,8 +183,8 @@ worktrees and original folder. Running threads are paused. Add the same folder a
   Installing is one approval card per thread outside Full access; Ark never installs anything by itself.
 
 If Ark is closed during a turn, the thread notes it and continues when you send a message. A long agent session is
-handed off to a fresh one at 40% of its context by default (change it per engine under **Settings > Handoff**; the theme, usage view
-and status line live there too), so a thread can run for a long time.
+handed off to a fresh one at 40% of its context by default (change it per engine under **Settings > General**; the theme and usage view live
+there too, the status line under **Settings > Integrations**), so a thread can run for a long time.
 
 `npm run test:live` also starts a real thread on the light tier and checks that the Head of Staff answers with a team
 proposal or a question, runs the approval round trip (deny and allow) with a Claude build agent, and checks that a

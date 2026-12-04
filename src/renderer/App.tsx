@@ -5,26 +5,29 @@ import { needsYou } from '@shared/thread-view';
 import { areaOf, type Screen } from './agents';
 import { Main } from './components/Shell';
 import { Rail } from './components/Rail';
-import { AgentsNav, UsageNav } from './components/Sidebars';
+import { ChatNav, SettingsNav } from './components/Sidebars';
 import { StatusBar } from './components/StatusBar';
 import { readable } from './errors';
 import { useThreads } from './hooks/useThreads';
 import { Reveal } from './motion';
 import { useUsage } from './hooks/useUsage';
 import { Accounts } from './pages/Accounts';
+import { Engines } from './pages/Engines';
+import { Integrations } from './pages/Integrations';
 import { AgentDetail } from './pages/AgentDetail';
 import { AgentForm } from './pages/AgentForm';
 import { HeadForm } from './pages/HeadForm';
 import { Agents } from './pages/Agents';
-import { Chat } from './pages/Chat';
+import { Chat, ChatEmpty } from './pages/Chat';
 import { History } from './pages/History';
 import { Settings } from './pages/Settings';
 import { Threads } from './pages/Threads';
 import { Usage } from './pages/Usage';
 
 /**
- * The shell: a rail with the projects, a title bar, and the three places the rail leads to. The frame
- * (rail, title bar, status bar) is Primary; the panes inside it step lighter.
+ * The shell: a rail with the projects, a title bar, and the places the rail leads to: threads, chats and Settings.
+ * Settings replaces the rail with its own menu (general, usage, agents). The frame (rail, title bar, status bar)
+ * is Primary; the panes inside it step lighter.
  */
 export default function App() {
   const { state, refresh, now } = useUsage();
@@ -33,6 +36,7 @@ export default function App() {
   const [projectId, setProjectId] = useState<string>();
   const [draft, setDraft] = useState(false); // a new thread is being written
   const [problem, setProblem] = useState<string>();
+  const [returnTo, setReturnTo] = useState<Screen>({ name: 'threads' }); // where "Back to app" leads
 
   const { projects, threads, selected, select } = ws;
   const project = projects.find((p) => p.id === projectId) ?? projects[0];
@@ -75,6 +79,11 @@ export default function App() {
     });
   };
   const area = areaOf(screen);
+  /** Every move between screens goes through here, so Settings remembers where it was opened from. */
+  const navigate = (s: Screen) => {
+    if (area !== 'settings' && areaOf(s) === 'settings') setReturnTo(screen);
+    setScreen(s);
+  };
 
   // Page history: every (screen, project) pair visited, with back and forward over it.
   type Stop = { screen: Screen; projectId?: string };
@@ -112,7 +121,7 @@ export default function App() {
   return (
     <div className="flex h-full flex-col">
       <div className="flex min-h-0 flex-1">
-        <Rail
+        {area !== 'settings' && <Rail
           projects={projects}
           waiting={waiting}
           area={area}
@@ -121,42 +130,44 @@ export default function App() {
           onAddProject={addProject}
           onBack={hist.at > 0 ? () => go(-1) : undefined}
           onForward={hist.at < hist.trail.length - 1 ? () => go(1) : undefined}
-          onArea={(a) => setScreen({ name: a } as Screen)}
-        />
+          onArea={(a) => { if (a !== area) navigate({ name: a }); }}
+        />}
         <div className="flex min-w-0 flex-1 flex-col">
           {/* the window's own title bar: Windows draws only its buttons over this strip */}
           <div className="drag h-4 shrink-0 bg-primary" />
-          <div className="min-h-0 flex-1 overflow-hidden rounded-tl-lg border-l border-t border-divider">
+          <div className={`min-h-0 flex-1 overflow-hidden border-t border-divider ${area === 'settings' ? '' : 'rounded-tl-lg border-l'}`}>
            {/* a new area fades in; the pages inside it rise a few pixels when the screen changes */}
            <motion.div key={area} className="flex h-full" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
             {area === 'threads' && (
               <Threads ws={ws} project={project} draft={draft} onDraft={setDraft} problem={problem} attempt={attempt} onAddProject={addProject} />
             )}
-            {area === 'usage' && (
+            {area === 'chat' && (
               <>
-                <UsageNav screen={screen} state={state} onNavigate={setScreen} />
+                <ChatNav screen={screen} onNavigate={navigate} />
                 <Main>
-                 <Reveal key={screen.name === 'agent' ? `agent-${screen.id}` : screen.name} className="flex min-h-0 flex-1 flex-col">
-                  {screen.name === 'usage' && <Usage state={state} now={now} refresh={refresh} onNavigate={setScreen} />}
-                  {screen.name === 'agent' && <AgentDetail id={screen.id} state={state} now={now} />}
-                  {screen.name === 'history' && <History />}
-                  {screen.name === 'accounts' && <Accounts state={state} />}
+                 <Reveal key={screen.name === 'chat' ? screen.agentId ?? 'none' : 'none'} className="flex min-h-0 flex-1 flex-col">
+                  {screen.name === 'chat' && (screen.agentId ? <Chat key={screen.agentId} agentId={screen.agentId} /> : <ChatEmpty onNavigate={navigate} />)}
                  </Reveal>
                 </Main>
               </>
             )}
-            {area === 'settings' && <Main><Reveal className="flex min-h-0 flex-1 flex-col"><Settings /></Reveal></Main>}
-            {area === 'agents' && (
+            {area === 'settings' && (
               <>
-                <AgentsNav screen={screen} onNavigate={setScreen} />
+                <SettingsNav screen={screen} state={state} onNavigate={navigate} onBack={() => setScreen(returnTo)} />
                 <Main>
-                 <Reveal key={screen.name} className="flex min-h-0 flex-1 flex-col">
-                  {screen.name === 'agents' && <Agents state={state} onNavigate={setScreen} />}
+                 <Reveal key={screen.name === 'agent' ? `agent-${screen.id}` : screen.name} className="flex min-h-0 flex-1 flex-col">
+                  {screen.name === 'settings' && <Settings />}
+                  {screen.name === 'integrations' && <Integrations />}
+                  {screen.name === 'usage' && <Usage state={state} now={now} refresh={refresh} onNavigate={navigate} />}
+                  {screen.name === 'agent' && <AgentDetail id={screen.id} state={state} now={now} />}
+                  {screen.name === 'history' && <History />}
+                  {screen.name === 'accounts' && <Accounts state={state} />}
+                  {screen.name === 'agents' && <Agents onNavigate={navigate} />}
+                  {screen.name === 'engines' && <Engines state={state} />}
                   {screen.name === 'agent-form' && (
-                    <AgentForm id={screen.id} draft={screen.draft} onBack={() => setScreen({ name: 'agents' })} />
+                    <AgentForm id={screen.id} draft={screen.draft} onBack={() => navigate({ name: 'agents' })} />
                   )}
-                  {screen.name === 'head-form' && <HeadForm onBack={() => setScreen({ name: 'agents' })} />}
-                  {screen.name === 'chat' && <Chat key={screen.agentId} agentId={screen.agentId} />}
+                  {screen.name === 'head-form' && <HeadForm onBack={() => navigate({ name: 'agents' })} />}
                  </Reveal>
                 </Main>
               </>
@@ -165,7 +176,7 @@ export default function App() {
           </div>
         </div>
       </div>
-      <StatusBar state={state} now={now} refresh={refresh} onNavigate={setScreen} />
+      <StatusBar state={state} now={now} refresh={refresh} onNavigate={navigate} />
     </div>
   );
 }
