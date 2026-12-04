@@ -104,7 +104,7 @@ No deadlines: phased development, following the chosen priority order.
 ## IT Services agent profiles
 
 The catalog integrates the 14 AI profiles in `docs/agents/it-services.md`, including aliases, role usernames, reporting
-lines, written handoffs and L1/L2/L3 governance instructions. The Head of engineering is the human user. Profiles are
+lines, written handoffs and L1/L3 governance instructions. The Head of engineering is the human user. Profiles are
 available to add to the initially empty catalog without replacing customized files.
 
 Ark ships no catalog agents. The built-in Head of Staff selects the user's agents for each thread, including planners, builders and reviewers. An easy request goes directly to a builder for a short plan; a hard request goes through discussion and planning. Builders work only during the build in the thread worktree. A review is skipped only after the user allows it on a card. The organizational hierarchy remains prompt guidance, not an automated release gate, parallel execution or production access.

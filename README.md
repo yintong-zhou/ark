@@ -93,7 +93,7 @@ Under **Agents > Ready teams** you find templates of whole teams, each led by a 
 
 The catalog includes the 14 profiles from [IT Services standard](docs/agents/it-services.md): Nova, Jarvis, Killua and
 Atlas lead product, development, QA and DevOps, with Pixel, Sage, Orion, Forge, Gon, Echo, Scout, Bolt, Helix and Cipher
-as specialists. Profiles carry their role, reporting line, handoff rules and L1/L2/L3 decision boundaries. You are
+as specialists. Profiles carry their role, reporting line, handoff rules and L1/L3 decision boundaries. You are
 `@head_of_engineering`; this human role is never an AI agent.
 
 Add IT Services to copy missing profiles into your catalog without replacing existing files. **Update team** asks before replacing its profiles and restores deleted members; edits to those profiles are lost. Its developers build, its tech lead reviews code and its security agent reviews security. Agents use usernames such as `@frontend_dev` for mentions and task assignments. The Head of Staff chooses the team and its roles for each thread. Use **New team** on the Agents page to group catalog agents (one team per agent, collapsible, stored in `agent-teams.json`); teams only organize the list and have no effect on how the Head of Staff builds a thread.
