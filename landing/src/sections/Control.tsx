@@ -16,12 +16,12 @@ const POINTS: { icon: IconName; title: string; text: string }[] = [
 type Mode = 'ask' | 'auto' | 'full';
 const MODES: { id: Mode; label: string; text: string }[] = [
   { id: 'ask', label: 'Ask for approval', text: 'You approve the team and the plan, and every risky action shows a card.' },
-  { id: 'auto', label: 'Approve for me', text: 'The team goes from a valid plan into the build. Edits in the worktree and the repository\'s test commands pass; anything else still asks.' },
+  { id: 'auto', label: 'Approve for me', text: 'The team goes from a valid plan into the build. Edits in the worktree pass, and so do the repository\'s test commands once you allow its code. Anything else still asks.' },
   { id: 'full', label: 'Full access', text: 'The builder\'s tools run without approval prompts, including network access. Read-only agents stay read-only.' },
 ];
 const EVENTS = [
   { id: 'write', agent: 'Wren', face: 'face-02', title: 'Write a file in the worktree', detail: 'newsletter.md', passes: (m: Mode) => m !== 'ask' },
-  { id: 'install', agent: 'Frame', face: 'face-07', title: 'Install packages', detail: 'npm install zod', passes: (m: Mode) => m === 'full' },
+  { id: 'install', agent: 'Rune', face: 'face-07', title: 'Install packages', detail: 'npm install zod', passes: (m: Mode) => m === 'full' },
 ];
 
 function Event({ e, mode }: { e: (typeof EVENTS)[number]; mode: Mode }) {
@@ -64,7 +64,7 @@ export function Control() {
     <Section id="control" tone="content">
       <div className="grid grid-cols-1 gap-12 lg:grid-cols-[5fr_4fr] lg:gap-16">
         <div>
-          <Intro title="You decide what runs.">Agents work for you, inside limits you can read at a glance. Every thread has its own permission mode.</Intro>
+          <Intro title="You decide what runs.">Every thread has its own permission mode. You set it before the thread starts and can change it later.</Intro>
           <ul className="mt-10 divide-y divide-line border-y border-line">
             {POINTS.map((p) => (
               <li key={p.title} className="flex gap-4 py-5">

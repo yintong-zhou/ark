@@ -11,9 +11,9 @@ export function Teams() {
   const team = TEAMS.find((t) => t.id === id)!;
   return (
     <Section id="teams">
-      <Intro title="Teams ready for every kind of work.">
-        Nine ready teams, each with a lead who plans, builders who write the deliverables and reviewers who check quality and risk. Add one to your catalog
-        with a click, or take a single agent and make it yours. Nothing is saved until you press Save.
+      <Intro title="Nine teams, ready to add.">
+        Each has a lead who plans, builders who write the deliverables and reviewers who check quality and risk. Add a team to your catalog with one click.
+        Or press Use on a single agent: it opens in the agent form, and nothing is saved until you press Save.
       </Intro>
       <div className="mt-12 grid grid-cols-1 gap-8 lg:grid-cols-[320px_1fr] lg:gap-12">
         <LayoutGroup id="teams">

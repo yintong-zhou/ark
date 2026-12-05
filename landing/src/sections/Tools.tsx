@@ -141,8 +141,8 @@ export function Tools() {
   return (
     <Section id="tools" tone="content">
       <Intro title="Everything beside the thread.">
-        Follow the work without leaving Ark: a task board, the files, a terminal, Git and a browser for the project's dev server. The last three are there
-        for when the work is code.
+        A task board, the files, a terminal, Git and a browser for the project's dev server, all in the same window. The terminal, Git and browser matter
+        most when the work is code.
       </Intro>
       <div className="mt-12 grid grid-cols-1 gap-8 lg:grid-cols-[320px_1fr] lg:gap-12">
         <div className="min-w-0">

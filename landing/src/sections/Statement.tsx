@@ -7,7 +7,7 @@ export function Statement() {
       <div className="mx-auto w-full max-w-[1200px] px-4 md:px-6">
         <ScrollWords
           className="max-w-[22em] font-heading text-[clamp(1.9rem,5.2vw,4.25rem)] font-semibold leading-[1.1] tracking-[-0.02em] text-ink"
-          text="Ark is not a coding agent. It is a system of agents for any kind of work. You create each agent, give it a role and a task, and put them in a team."
+          text="Ark is for any kind of work, not only code. Create your agents or add a ready team, give each a role and a task, and let them plan and build together."
         />
       </div>
     </section>
