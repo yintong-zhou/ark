@@ -21,7 +21,7 @@ function validForManager(t: Thread, control: Control | undefined): boolean {
 }
 
 export function afterReply(
-  t: Thread, from: string, control: Control | undefined, error: string | undefined, interrupt?: { to?: string },
+  t: Thread, from: string, control: Control | undefined, error: string | undefined, interrupt?: { to?: string }, boardOnly = false,
 ): Decision {
   // Replies only matter while the team forms, plans or follows up on a finished build; the build never loops here.
   if (t.phase !== 'team' && !talks(t)) return { thread: t, step: { do: 'idle' } };
@@ -38,7 +38,7 @@ export function afterReply(
   // 2. One correction for a bad reply, then wait.
   const invalidHandoff = auto && !isManager && control?.kind === 'next'
     && (control.agent === from || !t.team.includes(control.agent));
-  if (error || invalidHandoff || (isManager && !validForManager(t, control))) {
+  if (error || invalidHandoff || (isManager && !validForManager(t, control) && !(boardOnly && !control && t.phase !== 'team'))) {
     // A user interrupt wins over the correction; the new speaker has not had its own yet.
     if (interrupt) return { thread: { ...t, agentTurns: 0, retried: false }, step: { do: 'turn', agent: interrupt.to ?? MANAGER } };
     if (!t.retried) {
@@ -61,6 +61,7 @@ export function afterReply(
   else if (isManager && control?.kind === 'next') step = { do: 'turn', agent: control.agent, ...(control.level ? { level: control.level } : {}) };
   else if (auto && !isManager && control?.kind === 'ask') step = { do: 'turn', agent: MANAGER, note: `Resolve this team question using the context or another specialist. Ask the user only for a sensitive decision, missing intent or a real blocker: ${control.question}` };
   else if (control?.kind === 'ask' || control?.kind === 'plan' || (isManager && control?.kind === 'team')) step = { do: 'wait' };
+  else if (isManager && boardOnly && !control) step = { do: 'turn', agent: MANAGER, note: NOTES.boardChanged }; // board edits alone: the Head goes on
   else if (isManager) step = { do: 'wait' }; // only reachable when done: the Head answered
   else step = { do: 'turn', agent: MANAGER };
   // A plan written after a build opens the next cycle: the thread plans again, its build kept until the new one starts.

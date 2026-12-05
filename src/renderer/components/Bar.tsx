@@ -2,7 +2,7 @@ import { motion, useReducedMotion } from 'motion/react';
 import { SLOW } from '../motion';
 
 /** Usage bar: Raised track and Light neutral fill. */
-export function Bar({ pct, wide = false, label }: { pct?: number; wide?: boolean; label: string }) {
+export function Bar({ pct, wide = false, full = false, label }: { pct?: number; wide?: boolean; full?: boolean; label: string }) {
   const reduced = useReducedMotion(); // clip-path is not covered by MotionConfig's reduced-motion policy
   return (
     <div
@@ -11,7 +11,7 @@ export function Bar({ pct, wide = false, label }: { pct?: number; wide?: boolean
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={pct}
-      className={`relative h-1 shrink-0 rounded-xs bg-raised ${wide ? 'w-13' : 'w-8'}`}
+      className={`relative h-1 shrink-0 rounded-xs bg-raised ${full ? 'w-full' : wide ? 'w-13' : 'w-8'}`}
     >
       {pct !== undefined && (
         // a full-width fill, uncovered from the left: animates a clip, not the width

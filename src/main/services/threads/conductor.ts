@@ -11,9 +11,9 @@ import type { ThreadActivity } from '@shared/activity';
 import type { ImageInput, Upload } from '@shared/attachments';
 import {
   BUILD_TURN_MS, MANAGER,
-  type Build, type Control, type Level, type NewMessage, type Reaction, type ReviewKind, type Thread, type ThreadMessage, type ThreadUpdate,
+  type BoardOp, type Build, type Control, type Level, type NewMessage, type Reaction, type ReviewKind, type Thread, type ThreadMessage, type ThreadUpdate,
 } from '@shared/thread';
-import { taskBoardText, taskInput } from '@shared/tasks';
+import { applyBoard, canEditBoard, stamp, TASK_MAX, taskBoardText, taskInput } from '@shared/tasks';
 import { atLevel, chooseThreadEngine, claudeLimited } from '@shared/agent-problems';
 import { ENGINE_LABEL, LimitError, fullestWindow, resumePrompt, validChoice, windowLabel } from '@shared/limit';
 import { buildProblem, checkProposal, checkRoles, missingReviews, reviewer, rolesLine } from '@shared/roles';
@@ -64,7 +64,7 @@ type Speak = {
   /** The input stops at this seq, and so does the cursor: later messages stay unseen for the next turn. */
   until?: number;
 };
-type Spoken = { t: Thread; chatId: string; body: string; control?: Control; error?: string };
+type Spoken = { t: Thread; chatId: string; body: string; control?: Control; error?: string; boardOnly?: boolean };
 
 const TITLE_MAX = 60;
 const REVIEW_REQUEST_BUDGET = 40_000;
@@ -202,11 +202,21 @@ export class Conductor {
     }
     const tasks = t.tasks ?? [];
     if (taskId !== null && !tasks.some((x) => x.id === taskId)) throw new Error('Unknown task');
-    if (taskId === null && tasks.length >= 100) throw new Error('A thread can have at most 100 tasks');
-    const task = { ...input, id: taskId ?? randomUUID() };
+    if (taskId === null && tasks.length >= TASK_MAX) throw new Error(`A thread can have at most ${TASK_MAX} tasks`);
+    // The renderer sends only the card's own fields: the times and the author are stamped here.
+    const task = stamp(tasks.find((x) => x.id === taskId), input, taskId ?? randomUUID(), 'user', Date.now());
     const next = { ...t, tasks: taskId === null ? [...tasks, task] : tasks.map((x) => x.id === taskId ? task : x) };
     this.deps.store.save(next);
     this.emit(next, []);
+  }
+
+  /** An editor agent's board edits, written to disk like the user's; the note tells everyone what changed and what was refused. */
+  private editBoard(t: Thread, agent: string, ops: BoardOp[]): ThreadMessage {
+    const { store } = this.deps;
+    const cur = this.thread(t.id);
+    const r = applyBoard(cur.tasks ?? [], ops, { by: agent, now: Date.now(), newId: randomUUID, canAssign: (a) => cur.team.includes(a) && !!this.def(a) });
+    if (r.applied.length) store.save({ ...cur, tasks: r.tasks });
+    return store.append(t.id, { kind: 'note', text: `${this.names()[agent] ?? agent} updated the board: ${r.applied.join('; ') || 'nothing changed'}.${r.problems.length ? ` Not applied: ${r.problems.join('; ')}.` : ''}` });
   }
 
   removeTask(threadId: string, taskId: string): void {
@@ -823,7 +833,8 @@ export class Conductor {
     if (fresh && project && t.phase === 'team' && agent === MANAGER) parts.push('[Ark] ' + NOTES.teamStart(project.name, project.dir));
     if (t.phase === 'team' && agent === MANAGER) parts.push('[Ark] ' + NOTES.catalog(catalog.list().agents));
     const tasks = store.get(id)?.tasks;
-    if (tasks) parts.push(taskBoardText(tasks, names));
+    const editor = canEditBoard(t, agent);
+    if (tasks || editor) parts.push(taskBoardText(tasks ?? [], names, editor));
     if (o.note) parts.push('[Ark] ' + o.note);
     let result: TurnResult;
     const engine = this.engines.get(chatId);
@@ -847,7 +858,10 @@ export class Conductor {
     const msg = store.append(id, { kind: 'agent', agent, text: body, model: result.model, engine, tokens: result.tokens, ...(control ? { control } : {}) });
     if (control?.kind === 'plan' && t.phase !== 'build') store.writePlan(id, body);
     t = { ...t, cursors: { ...t.cursors, [agent]: upTo, ...(o.role === 'builder' ? Object.fromEntries((t.roles?.builders ?? []).map((id) => [id, upTo])) : {}) } };
-    this.save(t, [msg]);
+    // Board edits count only from the Head of Staff and the planner; anyone else's are ignored. They go to disk first,
+    // because save() keeps the board it finds there.
+    const board = !bad && !error && parsed.board && canEditBoard(t, agent) ? [this.editBoard(t, agent, parsed.board)] : [];
+    this.save(t, [msg, ...board]);
 
     // The handoff (live sessions only; build sessions are short).
     // A failed handoff loses only the handoff: the session is dropped (the next turn replays the
@@ -870,7 +884,7 @@ export class Conductor {
         this.save(t, []);
       }
     }
-    return { t, chatId, body, control, error };
+    return { t, chatId, body, control, error, boardOnly: board.length > 0 && !control };
   }
 
   /** One agent turn, then the next step. Every await is followed by a generation check. */
@@ -913,7 +927,7 @@ export class Conductor {
         this.settle(d.thread, d.step, [store.append(id, { kind: 'note', text: 'Team selected automatically under the session permission policy.' })]);
         return;
       }
-      let d = afterReply(t, agent, control, error, interrupt);
+      let d = afterReply(t, agent, control, error, interrupt, r.boardOnly);
       if (d.step.do === 'wait' && interrupt) d = afterUser(d.thread, interrupt.to);
       const added = agent === MANAGER && control?.kind === 'roles' && !error && d.thread.roles ? [store.append(id, { kind: 'note', text: `Roles updated: ${rolesLine(d.thread.roles, this.names())}` })] : [];
       this.settle(d.thread, d.step, added, d.step.do === 'wait' && control?.kind === 'ask' ? agent : undefined);

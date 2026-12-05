@@ -15,6 +15,8 @@ import { Markdown } from './Markdown';
 import { PauseIcon, TasksIcon, ThreadIcon, StateIcon } from './Icons';
 import { PaneHeader } from './Page';
 import { ProgressRow } from './ProgressRow';
+import { threadProgress } from '@shared/progress';
+import { Bar } from './Bar';
 import { TaskBoard } from './TaskBoard';
 import { BUTTON, ICON_BUTTON } from './ui';
 import { modeOf } from '@shared/permissions';
@@ -94,6 +96,7 @@ export function ThreadView({ thread, messages, agents, tags, onTag, onLink }: Pr
     return ok;
   };
 
+  const progress = threadProgress(thread);
   const status = thread.speaking
     ? `${name(thread.speaking)} is working`
     : thread.waitingOn
@@ -115,8 +118,14 @@ export function ThreadView({ thread, messages, agents, tags, onTag, onLink }: Pr
           {!board && <span className="text-meta">{thread.tasks?.length ?? 0}</span>}
         </button>
       } />
+      {progress && (
+        <div className="flex items-center gap-1.5 px-2 py-1 lg:px-3">
+          <div className="min-w-0 flex-1"><Bar full pct={progress.pct} label={`Thread progress: ${progress.label}`} /></div>
+          <span className="shrink-0 text-meta text-muted">{progress.label} - {progress.pct}%</span>
+        </div>
+      )}
 
-      {board ? <TaskBoard thread={thread} agents={agents} /> : <div className="min-h-0 flex-1 overflow-y-auto">
+      {board ?<TaskBoard thread={thread} agents={agents} /> : <div className="min-h-0 flex-1 overflow-y-auto">
         <ol className="flex max-w-[960px] flex-col pb-2 pt-1">
           {rows.map(({ m, first }) => {
             if (m.kind === 'note') {

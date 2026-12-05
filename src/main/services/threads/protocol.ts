@@ -4,9 +4,10 @@ import { AGENT_ID_RE, type AgentDef } from '@shared/agent-file';
 import { SWITCH_AT } from '@shared/agent-problems';
 import type { Attachment } from '@shared/attachments';
 import type { PermissionMode } from '@shared/permissions';
+import { boardOps } from '@shared/tasks';
 import {
   MANAGER, PLANNING_BUDGET,
-  type Control, type ReviewKind, type Roles, type TeamPick, type ThreadMessage,
+  type BoardOp, type Control, type ReviewKind, type Roles, type TeamPick, type ThreadMessage,
 } from '@shared/thread';
 import { obj, str } from '../json';
 import type { CheckResult } from './workspace';
@@ -81,6 +82,7 @@ export const NOTES = {
   teamApproved: (names: string[]) => `The user approved the team: ${names.join(', ')}. Lead the planning.`,
   easyPlan: 'This is an easy request: no discussion. Write the short plan now: one phase, or one phase per builder when more than one must change files. End with {"plan":true}.',
   rolesChanged: 'Roles updated. Go on.',
+  boardChanged: 'Board updated. Go on.',
   legacyBuild: "This build used Ark's built-in developer and reviewers, which no longer exist. Send a message and the Head of Staff will pick who continues.",
   assignRoles: 'This thread is mid-build and has nobody set to build or review. Pick them from the catalog with one roles block, or ask the user to create an agent that can build.',
   waiveTool: (kind: ReviewKind) => `a build without a ${kind} review`,
@@ -177,8 +179,11 @@ function parseRoles(o: Record<string, unknown>): { roles: Partial<Roles> } | { e
   return { roles };
 }
 
-/** Validates the JSON of one ark block into a Control, or an error message. */
-function toControl(json: string): { control: Control } | { error: string } {
+/**
+ * Validates the JSON of one ark block into a Control and the board edits beside it, or an error message. `board` is
+ * not a control: it rides along with one, or stands alone (no control: a member's floor goes back to the Head).
+ */
+function toControl(json: string): { control?: Control; board?: BoardOp[] } | { error: string } {
   let raw: unknown;
   try {
     raw = JSON.parse(json);
@@ -187,9 +192,19 @@ function toControl(json: string): { control: Control } | { error: string } {
   }
   const o = obj(raw);
   if (!o) return fail('not valid JSON');
+  let board: BoardOp[] | undefined;
+  if (o.board !== undefined) {
+    try { board = boardOps(o.board); } catch (e) { return fail(e instanceof Error ? e.message : 'invalid board'); }
+  }
   const kinds = ['team', 'next', 'ask', 'plan', 'review', 'roles', 'git'].filter((k) => o[k] !== undefined);
+  if (!kinds.length && board) return { board };
   if (kinds.length !== 1) return fail('use exactly one of team, next, ask, plan, review, roles');
-  switch (kinds[0]) {
+  const parsed = toKind(o, kinds[0]);
+  return board && 'control' in parsed ? { ...parsed, board } : parsed;
+}
+
+function toKind(o: Record<string, unknown>, kind: string): { control: Control } | { error: string } {
+  switch (kind) {
     case 'git':
       return o.git === 'commit' || o.git === 'merge' || o.git === 'push' ? { control: { kind: 'git', action: o.git } } : fail('git must be commit, merge or push');
     case 'team': {
@@ -245,7 +260,7 @@ function toControl(json: string): { control: Control } | { error: string } {
 }
 
 /** Splits a reply into its visible body and the control of its last ark block. */
-export function parseReply(text: string): { body: string; control?: Control; error?: string } {
+export function parseReply(text: string): { body: string; control?: Control; board?: BoardOp[]; error?: string } {
   const blocks = [...text.matchAll(BLOCK)];
   const body = text.replace(BLOCK, '').trim();
   if (blocks.length === 0) return { body };

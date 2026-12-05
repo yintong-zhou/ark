@@ -258,3 +258,12 @@ test('git proposal accepts only fixed actions', () => {
   expect(parseReply(block({ git: 'merge' })).control).toEqual({ kind: 'git', action: 'merge' });
   expect(parseReply(block({ git: 'push; rm' })).error).toBeTruthy();
 });
+
+test('board edits ride beside one control or stand alone, and a bad edit is an error', () => {
+  const board = [{ set: 'abcd1234', status: 'done' }];
+  expect(parseReply(block({ next: 'planner', board }))).toEqual({ body: 'Text.', control: { kind: 'next', agent: 'planner' }, board });
+  expect(parseReply(block({ board }))).toEqual({ body: 'Text.', board });
+  expect(parseReply(block({ next: 'planner', ask: 'Q?', board })).error).toContain('exactly one');
+  expect(parseReply(block({ board: [{ add: 'x', status: 'later' }] })).error).toContain('status');
+  expect(parseReply(block({ next: 'planner', board: [{ remove: 'abcd1234' }] })).error).toContain('add or set');
+});

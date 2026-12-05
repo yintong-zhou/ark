@@ -1801,7 +1801,7 @@ test('task CRUD persists and emits without starting or changing the thread', () 
   expect(task).toMatchObject({ title: 'Draft plan', status: 'todo', agent: 'planner' });
   expect(new ThreadStore(join(root, 'data')).get(t.id)!.tasks).toEqual([task]);
   c.saveTask(t.id, task.id, { title: 'Updated plan', status: 'done' });
-  expect(thread(t.id).tasks).toEqual([{ id: task.id, title: 'Updated plan', status: 'done' }]);
+  expect(thread(t.id).tasks).toMatchObject([{ id: task.id, title: 'Updated plan', status: 'done', by: 'user' }]);
   c.removeTask(t.id, task.id);
   expect(thread(t.id).tasks).toEqual([]);
   expect(updates.map((u) => u.tasks?.length)).toEqual([1, 1, 0]);
@@ -1869,6 +1869,54 @@ test('task edits and pending approvals survive each other during a developer tur
   await until(() => runner.turns.at(-1)?.agent === 'code-reviewer');
   expect(thread(id)).toMatchObject({ tasks: [], approvals: [] });
   expect(runner.turns.at(-1)?.text).toContain('Current task board: no tasks');
+});
+
+test('the Head moves and adds cards from its ark block; the user is told, and a non-editor is ignored', async () => {
+  const t = await planning();
+  await turns(2); // manager is working on the approved team
+  c.saveTask(t.id, null, { title: 'Draft', status: 'todo', agent: 'planner' });
+  const draft = thread(t.id).tasks![0];
+  expect(draft).toMatchObject({ by: 'user', createdAt: expect.any(Number) });
+  runner.reply(MANAGER, ark({ next: 'planner', board: [{ set: draft.id.slice(0, 8), status: 'doing', note: 'started' }, { add: 'Review', agent: 'planner' }, { add: 'Ghost', agent: 'seo-ghost' }] }));
+  await turns(3);
+  expect(thread(t.id).tasks).toMatchObject([
+    { title: 'Draft', status: 'doing', note: 'started', agent: 'planner', by: MANAGER, createdAt: draft.createdAt, startedAt: expect.any(Number) },
+    { title: 'Review', status: 'todo', agent: 'planner', by: MANAGER },
+  ]);
+  const note = store.messages(t.id).findLast((m) => m.kind === 'note' && m.text.includes('updated the board'));
+  expect(note).toMatchObject({ text: expect.stringContaining('Head of Staff updated the board: moved "Draft" to In progress; added "Review" (To do). Not applied: Ghost: seo-ghost is not on this team.') });
+  expect(runner.turns[2].agent).toBe('planner');
+
+  // the planner is not an editor in this thread (no planner role): its edits are dropped, and the floor goes back
+  runner.reply('planner', ark({ board: [{ add: 'Sneaky' }] }));
+  await turns(4);
+  expect(thread(t.id).tasks).toHaveLength(2);
+  expect(runner.turns[3].agent).toBe(MANAGER);
+});
+
+test('a board edit with no control gives the Head another turn instead of a correction, and only editors see how to edit', async () => {
+  const t = await planning();
+  await turns(2);
+  expect(runner.turns[1].text).toContain('{"board":[');
+  runner.reply(MANAGER, ark({ board: [{ add: 'Kick off' }] }));
+  await turns(3);
+  expect(thread(t.id).tasks).toMatchObject([{ title: 'Kick off', status: 'todo', by: MANAGER }]);
+  expect(runner.turns[2]).toMatchObject({ agent: MANAGER });
+  expect(runner.turns[2].text).toContain(NOTES.boardChanged);
+  expect(thread(t.id).retried).toBe(false);
+});
+
+test('user edits keep a card\'s start time and note-less cards stay note-less', () => {
+  const t = store.create(projectId, 'Board');
+  store.save({ ...t, team: [MANAGER, 'planner'] });
+  c.saveTask(t.id, null, { title: 'a', status: 'doing', note: 'n' });
+  const a = thread(t.id).tasks![0];
+  expect(a.startedAt).toBeTypeOf('number');
+  c.saveTask(t.id, a.id, { title: 'a', status: 'blocked', note: 'waiting on design' });
+  expect(thread(t.id).tasks![0]).toMatchObject({ status: 'blocked', note: 'waiting on design', startedAt: a.startedAt, createdAt: a.createdAt, by: 'user' });
+  c.saveTask(t.id, a.id, { title: 'a', status: 'done' });
+  expect(thread(t.id).tasks![0]).toMatchObject({ startedAt: a.startedAt, doneAt: expect.any(Number) });
+  expect(thread(t.id).tasks![0]).not.toHaveProperty('note');
 });
 
 // ---- Project code consent, once per thread ----
