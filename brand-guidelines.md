@@ -100,3 +100,5 @@ The logo sits alone on a flat field in at least 90% of applications. Never scale
 ## Tactile depth
 
 Columns stay flat and separate by surface tone. Interactive controls have a subtle 1px top light and a short shadow (in the light theme, buttons are solid keys with a hard lower edge and a soft shadow instead, with no highlight); inputs use an inset shadow. Cards lift slightly, while menus and dialogs use a stronger floating shadow. Use neutral-light at 10-15% for surface edges. Do not add shadows to every row, decorative gradients or new hues. Icon-only actions need an accessible name and a tooltip; primary and destructive confirmation actions keep their labels.
+
+Explanatory notes (what a field or section does, how a number is computed) sit behind a small info button next to the label they explain (`InfoTip`), so they take no room until asked for. Warnings, errors, status lines and empty states stay inline and visible.

@@ -10,6 +10,7 @@ import { ReadyTeamRow } from '../components/ReadyTeamRow';
 import { confirmAction } from '../components/Confirm';
 import { AgentAvatar, forgetImage } from '../components/Avatar';
 import { EngineLogo } from '../components/Logos';
+import { InfoTip } from '../components/InfoTip';
 import { Page } from '../components/Page';
 import { BUTTON, CTA, INPUT } from '../components/ui';
 import { readable } from '../errors';
@@ -146,8 +147,7 @@ export function Agents({ onNavigate }: { onNavigate: Navigate }) {
       }
     >
       <section className="flex flex-col gap-1" aria-label="Ready teams">
-        <h2 className="text-body">Ready teams</h2>
-        <p className="max-w-[65ch] text-muted">Teams of specialists for engineering, marketing, business, sales, operations, finance, people, editorial and legal work. Add a whole team, or open one agent. Either way it is copied into your catalog, where you can edit or delete it.</p>
+        <h2 className="flex items-center gap-[4px] text-body">Ready teams<InfoTip label="Ready teams">Teams of specialists for engineering, marketing, business, sales, operations, finance, people, editorial and legal work. Add a whole team, or open one agent. Either way it is copied into your catalog, where you can edit or delete it.</InfoTip></h2>
         {teams.map((team) => <ReadyTeamRow key={team.id} team={team} busy={addingTeam || catalog === null} confirming={confirmTeam === team.id} onAdd={() => void addTeam(team)} onUpdate={() => void updateTeam(team)} onUse={(agentId) => void openTemplate(team.id, agentId)} />)}
         {teamResult && <p role="status" className="text-muted">{teamResult}</p>}
       </section>

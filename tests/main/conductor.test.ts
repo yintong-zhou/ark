@@ -1445,6 +1445,46 @@ test('reviews of an easy thread stay at the standard level', async () => {
   expect(runner.started.findLast((a) => a.id === 'code-reviewer')!.tier).toBe('standard');
 });
 
+test('a minor phase runs its builder and reviewer light, and at normal weight once it is sent back', async () => {
+  for (const id of ['developer', 'code-reviewer', 'security-reviewer']) {
+    const i = agents.findIndex((a) => a.id === id);
+    agents[i] = { ...agents[i], lock: false };
+  }
+  const t = await planned('## Phase 1: Fix the typo [minor]\na', ark({
+    team: ['developer', 'code-reviewer', 'security-reviewer'].map((agent) => ({ agent, reason: 'r' })), difficulty: 'easy',
+    builders: ['developer'], codeReview: 'code-reviewer', securityReview: 'security-reviewer',
+  }));
+  runner.reply('developer', 'Fixed.', 'Fixed again.');
+  runner.reply('code-reviewer', CHANGES('src/a.ts: still misspelled'), PASS);
+  runner.reply('security-reviewer', PASS, PASS); // both reviews run each round
+  runner.reply(MANAGER, 'Done.');
+  await c.startDeveloper(t.id);
+  await idle();
+  const tiers = (id: string) => runner.started.filter((a) => a.id === id).map((a) => a.tier);
+  expect(tiers('developer')).toEqual(['standard', 'light', 'standard']); // the easy plan, then the two build rounds
+  expect(tiers('code-reviewer')).toEqual(['light', 'standard']);
+  expect(tiers('security-reviewer')).toEqual(['standard', 'standard']); // a minor size never lightens the security review
+  expect(thread(t.id).build!.phases[0]).toMatchObject({ size: 'minor', rounds: 1, step: 'done' });
+  // the Head of Staff's summary carries the quality report
+  const summary = runner.turns.findLast((x) => x.agent === MANAGER)!.text;
+  expect(summary).toContain('Quality per token');
+  expect(summary).toContain('Fix the typo [minor');
+  expect(summary).toContain('"Fix the typo" was sized minor but was sent back 1 time');
+});
+
+test('a locked builder keeps its session when a minor phase is sent back: its model does not change', async () => {
+  const t = await planned('## Phase 1: Fix the typo [minor]\na', EASY); // the seed developer's model is locked
+  store.save({ ...thread(t.id), waived: ['security'] });
+  runner.reply('developer', 'Fixed.', 'Fixed again.');
+  runner.reply('code-reviewer', CHANGES('src/a.ts: still misspelled'), PASS);
+  runner.reply(MANAGER, 'Done.');
+  const before = runner.started.filter((a) => a.id === 'developer').length;
+  await c.startDeveloper(t.id);
+  await idle();
+  expect(runner.started.filter((a) => a.id === 'developer').length - before).toBe(1); // one build session for both rounds
+  expect(runner.turns.filter((x) => x.agent === 'developer').length).toBeGreaterThanOrEqual(2);
+});
+
 test('member handoffs return to the Head of Staff after the relay limit', async () => {
   runner.reply(MANAGER, ark({ team: [{ agent: 'planner', reason: 'r' }, { agent: 'seo', reason: 'r' }] }), ark({ next: 'planner' }), ark({ ask: 'Shall we go on?' }));
   runner.reply('planner', ark({ next: 'seo' }), ark({ next: 'seo' }));

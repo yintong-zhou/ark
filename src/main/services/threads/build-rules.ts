@@ -1,7 +1,7 @@
 // Build rules: a pure state machine for the build loop (developer -> checks -> code review -> security review).
 // The conductor applies the decision: it runs the step, and sets status, speaking and waitingOn.
 // Nothing here mutates its input or touches status; `finish` only moves the thread phase to 'done'.
-import { REVIEW_ROUNDS, type Build, type BuildPhase, type Control, type Thread, type ThreadMessage } from '@shared/thread';
+import { REVIEW_ROUNDS, type Build, type BuildPhase, type Control, type Difficulty, type Level, type PhaseSize, type Thread, type ThreadMessage } from '@shared/thread';
 import { NOTES } from './protocol';
 import { reviewer } from '@shared/roles';
 import type { CheckResult } from './workspace';
@@ -32,6 +32,7 @@ export function withPhase(t: Thread, edit: (p: BuildPhase) => void, extra: Parti
 function fail(t: Thread, why: 'checks' | 'review', results?: CheckResult[], extra: Partial<Thread> = {}): BuildDecision {
   const blocked = t.build!.phases[t.build!.current].rounds >= REVIEW_ROUNDS;
   const { thread } = withPhase(t, (p) => {
+    if (why === 'checks') p.failedChecks = (p.failedChecks ?? 0) + 1;
     if (blocked) p.step = 'blocked';
     else { p.rounds += 1; p.step = 'develop'; }
   }, extra);
@@ -39,13 +40,28 @@ function fail(t: Thread, why: 'checks' | 'review', results?: CheckResult[], extr
 }
 
 export function startBuild(
-  t: Thread, build: Omit<Build, 'current' | 'phases'> & { phases: { title: string; text: string; builder?: string }[] },
+  t: Thread, build: Omit<Build, 'current' | 'phases'> & { phases: { title: string; text: string; builder?: string; size?: PhaseSize }[] },
 ): BuildDecision {
   const phases = build.phases.map((p): BuildPhase => {
     const builder = p.builder && t.roles?.builders.includes(p.builder) ? p.builder : t.roles?.builders[0];
-    return { title: p.title, text: p.text, ...(builder && { builder }), step: 'develop', rounds: 0, notes: 0, open: 0 };
+    return { title: p.title, text: p.text, ...(builder && { builder }), ...(p.size && { size: p.size }), step: 'develop', rounds: 0, notes: 0, open: 0 };
   });
   return { thread: { ...t, phase: 'build', retried: false, build: { ...build, phases, current: 0 } }, step: { do: 'develop' } };
+}
+
+/**
+ * The tier a phase's turn runs at. The size comes from the plan, which an agent writes, so it never weakens the
+ * security review: that one runs a minor phase at the normal level. A minor phase runs its builder and code reviewer
+ * light until it is sent back once (checks or findings, counted over all rounds: the user unblocking a phase resets
+ * `rounds`, not this), then at normal weight. A normal phase keeps the old rule (a hard request reviews one level
+ * up); a major one runs heavy. atLevel keeps a locked model as it is.
+ */
+export function phaseLevel(p: BuildPhase, role: 'builder' | 'code' | 'security', difficulty?: Difficulty): Level {
+  const sentBack = p.rounds > 0 || p.notes > 0 || (p.failedChecks ?? 0) > 0;
+  const size = p.size === 'minor' && (sentBack || role === 'security') ? undefined : p.size;
+  if (size === 'minor') return 'light';
+  if (size === 'major') return 'heavy';
+  return role !== 'builder' && difficulty === 'hard' ? 'heavy' : 'standard';
 }
 
 export function afterChecks(t: Thread, results: CheckResult[], unread = false): BuildDecision {

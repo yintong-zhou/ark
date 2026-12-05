@@ -2,8 +2,43 @@ import { describe, expect, test } from 'vitest';
 import { REVIEW_ROUNDS, type BuildPhase, type Control, type Thread, type ThreadMessage } from '@shared/thread';
 import { NOTES } from '../../src/main/services/threads/protocol';
 import {
-  afterBuildUser, afterChecks, afterManager, afterReview, openPoints, startBuild,
+  afterBuildUser, afterChecks, afterManager, afterReview, openPoints, phaseLevel, startBuild,
 } from '../../src/main/services/threads/build-rules';
+
+describe('phase size', () => {
+  test('picks the builder and reviewer level from the size', () => {
+    expect(phaseLevel(phase({ size: 'minor' }), 'builder')).toBe('light');
+    expect(phaseLevel(phase({ size: 'minor' }), 'code', 'hard')).toBe('light');
+    expect(phaseLevel(phase(), 'builder', 'hard')).toBe('standard');
+    expect(phaseLevel(phase(), 'code')).toBe('standard');
+    expect(phaseLevel(phase(), 'code', 'hard')).toBe('heavy'); // the old rule for a normal phase
+    expect(phaseLevel(phase({ size: 'major' }), 'builder')).toBe('heavy');
+    expect(phaseLevel(phase({ size: 'major' }), 'security', 'easy')).toBe('heavy');
+  });
+  test('a minor size never lightens the security review: the plan is an agent\'s text', () => {
+    expect(phaseLevel(phase({ size: 'minor' }), 'security')).toBe('standard');
+    expect(phaseLevel(phase({ size: 'minor' }), 'security', 'hard')).toBe('heavy');
+  });
+  test('a minor phase that was sent back runs at normal weight', () => {
+    expect(phaseLevel(phase({ size: 'minor', rounds: 1 }), 'builder')).toBe('standard');
+    expect(phaseLevel(phase({ size: 'minor', rounds: 1 }), 'code', 'hard')).toBe('heavy');
+  });
+  test('it stays at normal weight after the user unblocks it, though that resets the rounds', () => {
+    const blocked = one({ size: 'minor', step: 'blocked', rounds: REVIEW_ROUNDS, notes: 3, failedChecks: 1 });
+    const unblocked = first(afterBuildUser(blocked));
+    expect(unblocked.rounds).toBe(0);
+    expect(phaseLevel(unblocked, 'builder')).toBe('standard');
+    expect(phaseLevel(phase({ size: 'minor', failedChecks: 1 }), 'code')).toBe('standard');
+  });
+  test('startBuild keeps the size and a failed check run is counted', () => {
+    const d = startBuild(thread([]), { worktree: 'w', branch: 'b', plan: 'p', phases: [{ title: 'A', text: 'a', size: 'minor' }] });
+    expect(first(d).size).toBe('minor');
+    const once = afterChecks(d.thread, results(false));
+    expect(first(once).failedChecks).toBe(1);
+    expect(first(afterChecks(once.thread, results(false))).failedChecks).toBe(2);
+    expect(first(afterChecks(d.thread, results(true))).failedChecks).toBeUndefined();
+  });
+});
 
 const results = (ok: boolean) => [{ script: 'test', ok, tail: ok ? '' : 'boom' }];
 const pass: Control = { kind: 'review', pass: true, findings: [] };

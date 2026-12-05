@@ -1,4 +1,4 @@
-﻿﻿import { useState, type ReactNode } from 'react';
+﻿﻿import { useState } from 'react';
 import { AGENT_ID_RE, agentId, isLocked, validateAgent, type AgentDef, type EngineId, type EngineSetting, type Permissions } from '@shared/agent-file';
 import type { ImageInput } from '@shared/attachments';
 import { FACES, nextFace } from '@shared/avatars';
@@ -6,6 +6,7 @@ import type { SkillInfo } from '@shared/types';
 import { AgentAvatar, forgetImage } from '../components/Avatar';
 import { faceImage } from '../components/faces';
 import { ModelField, SkillsField } from '../components/AgentFields';
+import { Field, InfoTip } from '../components/InfoTip';
 import { Page } from '../components/Page';
 import { Select } from '../components/Select';
 import { BUTTON, CTA, FIELD, INPUT } from '../components/ui';
@@ -68,7 +69,7 @@ function Form({ initial, isNew, taken, face, skills, reloadSkills, installed, co
   const upload = async () => { try { setImageError(undefined); const pickedImage = await window.ark.catalog.pickImage(); if (pickedImage) { setImage(pickedImage); setAvatar('custom'); } } catch (e) { setImageError(readable(e)); } };
   return <form className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); if (!problem && checked.ok) void run(() => window.ark.catalog.save(checked.agent, image)); }}>
     {isNew && <div className="flex flex-col gap-1"><div className="flex gap-1"><input aria-label="Describe the agent in one sentence" placeholder="Describe the agent in one sentence" value={idea} maxLength={2000} disabled={drafting} onChange={(e) => setIdea(e.target.value)} className={`${INPUT} flex-1`} /><button type="button" disabled={drafting || !idea.trim()} onClick={() => void draftAgent()} className={BUTTON}>{drafting ? 'Drafting' : 'Draft with AI'}</button></div>{draftError && <p role="alert" className="text-muted">{draftError}</p>}</div>}
-    <div className="flex flex-col gap-1"><span className="text-meta text-muted">Profile image</span><div className="flex items-center gap-1"><div className="flex size-8 items-center justify-center overflow-hidden rounded-full bg-raised">{image && avatar === 'custom' ? <img src={`data:${image.mime};base64,${image.data}`} alt="" className="h-full w-full object-cover" /> : <span className="scale-[1.6]"><AgentAvatar agent={{ id: initial.id, avatar }} name={name || 'Agent'} /></span>}</div><button type="button" className={BUTTON} onClick={() => setGallery(!gallery)}>Choose from gallery</button><button type="button" className={BUTTON} onClick={() => void upload()}>Upload from PC</button></div><p className="text-meta text-muted">Assigned automatically from the gallery.</p>{imageError && <p role="alert" className="text-muted">{imageError}</p>}{gallery && <div className="flex flex-wrap gap-1">{FACES.map((f) => <button type="button" key={f} aria-label={f} aria-pressed={faceImage(avatar) === faceImage(f)} className={`rounded-full ${faceImage(avatar) === faceImage(f) ? 'outline outline-neutral-light' : ''}`} onClick={() => { setAvatar(f); setImage(null); setGallery(false); }}><AgentAvatar agent={{ id: '', avatar: f }} name={f} /></button>)}</div>}</div>
+    <div className="flex flex-col gap-1"><span className="flex items-center gap-[4px] text-meta text-muted">Profile image<InfoTip label="Profile image">Assigned automatically from the gallery.</InfoTip></span><div className="flex items-center gap-1"><div className="flex size-8 items-center justify-center overflow-hidden rounded-full bg-raised">{image && avatar === 'custom' ? <img src={`data:${image.mime};base64,${image.data}`} alt="" className="h-full w-full object-cover" /> : <span className="scale-[1.6]"><AgentAvatar agent={{ id: initial.id, avatar }} name={name || 'Agent'} /></span>}</div><button type="button" className={BUTTON} onClick={() => setGallery(!gallery)}>Choose from gallery</button><button type="button" className={BUTTON} onClick={() => void upload()}>Upload from PC</button></div>{imageError && <p role="alert" className="text-muted">{imageError}</p>}{gallery && <div className="flex flex-wrap gap-1">{FACES.map((f) => <button type="button" key={f} aria-label={f} aria-pressed={faceImage(avatar) === faceImage(f)} className={`rounded-full ${faceImage(avatar) === faceImage(f) ? 'outline outline-neutral-light' : ''}`} onClick={() => { setAvatar(f); setImage(null); setGallery(false); }}><AgentAvatar agent={{ id: '', avatar: f }} name={f} /></button>)}</div>}</div>
     <Field label="Alias" hint="The agent's own name."><input value={alias} maxLength={legacyLong ? 80 : 40} onChange={(e) => changeName(e.target.value, role)} className={INPUT} /></Field>
     <Field label="Role" hint="Shown next to the alias: Forge - Backend dev."><input value={role} maxLength={60} onChange={(e) => changeName(alias, e.target.value)} className={INPUT} /></Field>
     <Field label="Username" hint="How you call it in a thread. Cannot change after creation."><div className="flex items-center gap-1"><span>@</span><input value={username} readOnly={!isNew} onChange={(e) => { setUsernameEdited(true); setUsername(e.target.value); }} className={INPUT} /></div></Field>
@@ -78,18 +79,16 @@ function Form({ initial, isNew, taken, face, skills, reloadSkills, installed, co
     <SkillsField skills={skills} picked={picked} onChange={setPicked} onReload={reloadSkills} />
     <div className="flex flex-col gap-0.5">
       <div className="flex items-center justify-between gap-1">
-        <label htmlFor="system-prompt" className="text-meta text-muted">System prompt</label>
+        <span className="flex items-center gap-[4px]">
+          <label htmlFor="system-prompt" className="text-meta text-muted">System prompt</label>
+          <InfoTip label="System prompt">Written from the name, role, task, permissions and skills above; with a prompt already here, it is improved instead. You can edit the result before saving.</InfoTip>
+        </span>
         <button type="button" disabled={writing || !(alias.trim() || role.trim() || description.trim())} onClick={() => void writePrompt()} className={`${BUTTON} text-meta`}>{writing ? 'Writing' : prompt.trim() ? 'Improve with AI' : 'Write with AI'}</button>
       </div>
       <textarea id="system-prompt" value={prompt} disabled={writing} onChange={(e) => setPrompt(e.target.value)} rows={10} className={`${FIELD} font-mono`} />
-      <span className="text-meta text-muted">Written from the name, role, task, permissions and skills above; with a prompt already here, it is improved instead. You can edit the result before saving.</span>
       {writeError && <p role="alert" className="text-muted">{writeError}</p>}
     </div>
     {(problem ?? saveError) && <p role="alert" className="text-muted">{problem ?? saveError}</p>}
     <div className="flex gap-1"><button type="submit" disabled={!!problem} className={CTA}>Save</button><button type="button" onClick={onDone} className={BUTTON}>Cancel</button>{!isNew && <button type="button" onClick={() => confirmDelete ? void run(() => window.ark.catalog.remove(initial.id)) : setConfirmDelete(true)} className={`${BUTTON} ml-auto`}>{confirmDelete ? 'Confirm delete' : 'Delete'}</button>}</div>
   </form>;
-}
-
-function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
-  return <label className="flex flex-col gap-0.5"><span className="text-meta text-muted">{label}</span>{children}{hint && <span className="text-meta text-muted">{hint}</span>}</label>;
 }

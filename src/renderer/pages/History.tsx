@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { HistoryDay } from '@shared/types';
 import { AGENT_NAME } from '../agents';
+import { InfoTip } from '../components/InfoTip';
 import { Empty, Page } from '../components/Page';
 
 const pct = (v?: number) => (v === undefined ? '-' : `${Math.round(v)}%`);
@@ -13,9 +14,6 @@ export function History() {
   }, []);
   return (
     <Page title="History" meta={['The last 7 days, recorded while Ark is open']}>
-      <p className="max-w-[65ch] text-muted">
-        Peak 5 hours is the highest reading of the day; week is the last reading of the day.
-      </p>
       {days === null ? null : days.length === 0 ? (
         <Empty title="No history yet">Keep Ark open while you work and the days fill in.</Empty>
       ) : (
@@ -25,7 +23,12 @@ export function History() {
               <tr>
                 <th className={TH}>Day</th>
                 <th className={TH}>Agent</th>
-                <th className={`${TH} text-right`}>Peak 5 hours</th>
+                <th className={`${TH} text-right`}>
+                  <span className="inline-flex items-center gap-[4px]">
+                    <InfoTip label="Peak 5 hours and Week">Peak 5 hours is the highest reading of the day; week is the last reading of the day.</InfoTip>
+                    Peak 5 hours
+                  </span>
+                </th>
                 <th className={`${TH} text-right`}>Week</th>
                 <th className={`${TH} pr-0`}>Sessions, peak context</th>
               </tr>

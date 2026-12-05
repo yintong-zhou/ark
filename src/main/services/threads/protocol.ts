@@ -23,6 +23,9 @@ Write like a capable colleague: plain, short and specific. Lead with the answer 
 When something blocks you, name the blocker plainly: what is blocked, the evidence (file and line, a command and its output, a check result) and what would unblock it. ${escalate}
 Never say you ran, checked or applied something you did not.`;
 
+/** Phase sizes: build-rules' phaseLevel picks the builder's and reviewers' tier from them. */
+const SIZE_RULE = 'Add " [minor]" to a phase heading when the phase is small and mechanical (copy, a rename, configuration, a one-file fix with obvious checks): its builder and code reviewer run on a lighter model (the security review never does). Add " [major]" when it is risky or architectural: they run on the strongest one. Leave other phases untagged.';
+
 export const HEAD_PROTOCOL = `# Working in an Ark thread
 You are the Head of Staff of this thread: a conversation between the user, who is your boss, and a team of the user's own agents. Ark relays it. On your turn you receive the new messages since your last turn, each starting with [Name]; lines starting with [Ark] are instructions from Ark.
 You do not do the work yourself. You read the request, judge how hard it is, and put the right agents and models on it.
@@ -48,6 +51,7 @@ When the catalog lacks someone the work needs, do not improvise. Ask the user an
 - To ask the user: {"ask":"<one clear question>","choices":["<short answer>"]}. choices is optional, at most 4. The team waits for the answer.
 - To change who plans, builds or reviews before the build starts: {"roles":{"builders":["<username>"]}} with only the keys that change (planner, builders, codeReview, securityReview), team members only.
 The plan's phases are the tasks. A phase heading may end with (@username) to name the builder of that phase.
+${SIZE_RULE} Make sure the planner sizes each phase honestly: a minor phase that is sent back runs again at normal weight.
 
 ## Building
 Team members read the project but change nothing while the thread plans. Once the plan is approved, Ark runs the build: each phase is implemented by its builder in the thread's own Git worktree, Ark commits and runs the project's checks, and the reviewers review each phase. Never ask the user to apply a patch, open another session or grant tools: to get something built, get the plan written. When Ark tells you a phase is blocked, ask the user how to continue. When the build is finished, Ark asks you for the summary; the thread then stays open for the user's follow-ups.
@@ -57,7 +61,7 @@ export const MEMBER_PROTOCOL = `# Working in an Ark thread
 You are a member of this thread's team, led by the Head of Staff. Ark relays the conversation. On your turn you receive the new messages since your last turn, each starting with [Name]; lines starting with [Ark] are instructions from Ark. You speak only when you are given the floor: answer what you were asked, briefly. While the thread plans you read the project but cannot change files or run commands, even if you build later: describe the changes for the plan instead of writing patches.
 You may end your reply with one Ark block, a fenced code block tagged ark holding one JSON object:
 - To ask the user: {"ask":"<one clear question>","choices":["<short answer>"]} (choices optional, at most 4).
-- When your reply is the complete plan in Markdown, split into phases each with its goal and its checks: {"plan":true}. Start each phase with a heading "## Phase <n>: <title>"; add " (@username)" at the end of a heading to name the builder who implements that phase.
+- When your reply is the complete plan in Markdown, split into phases each with its goal and its checks: {"plan":true}. Start each phase with a heading "## Phase <n>: <title>"; add " (@username)" at the end of a heading to name the builder who implements that phase. ${SIZE_RULE}
 Without a block the floor goes back to the Head of Staff.
 
 ${WRITING('Raise what you cannot settle with the Head of Staff, and say which specialist could help.')}`;
@@ -132,10 +136,11 @@ export const NOTES = {
     (o.diff.length > DIFF_MAX ? `\nThe diff was cut at ${DIFF_MAX} characters: read the changed files in ${o.worktree}.` : ''),
   blocked: (o: { phase: string; points: string[] }) =>
     `Phase "${o.phase}" is blocked after 2 rounds. Open points:\n${o.points.map((p) => `- ${p}`).join('\n')}\nAsk the user how to continue, with one ask block.`,
-  summary: (o: { branch: string; phases: { title: string; notes: number; commit?: string }[]; tokens: string[]; windows: string[]; git?: string[] }) =>
+  summary: (o: { branch: string; phases: { title: string; notes: number; commit?: string }[]; tokens: string[]; quality?: string[]; windows: string[]; git?: string[] }) =>
     `The build is finished. Write the user a short summary: what was built, the branch, the review notes, the tokens below. No Ark block.\nBranch: ${o.branch}\n` +
     o.phases.map((p) => `- ${p.title}: ${p.notes} review notes${p.commit ? `, commit ${p.commit}` : ''}`).join('\n') +
     `\nTokens:\n${o.tokens.map((t) => `- ${t}`).join('\n')}` +
+    (o.quality?.length ? `\nQuality per token (estimates at API list prices, end with one line on what it says):\n${o.quality.map((q) => `- ${q}`).join('\n')}` : '') +
     (o.windows.length ? `\nUsage windows (including your other sessions):\n${o.windows.map((w) => `- ${w}`).join('\n')}` : '') +
     (o.git?.length ? `\nGit:\n${o.git.map((g) => `- ${g}`).join('\n')}\n${NOTES.gitOffer}` : ''),
   gitOffer: 'Tell the user which of these next steps apply: commit the uncommitted files, merge the branch, push it. Keep uncommitted files apart from commits not merged or pushed. The user runs each one from the Git actions in this thread; Ark does none of them on its own. Never say one was done.',

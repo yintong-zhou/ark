@@ -6,6 +6,7 @@ import type { TaskInput, TaskStatus, Thread, ThreadTask } from '@shared/thread';
 import { readable } from '../errors';
 import { SLIDE } from '../motion';
 import { EditIcon, TrashIcon } from './Icons';
+import { InfoTip } from './InfoTip';
 import { Select } from './Select';
 import { BUTTON, BUTTON_INSET, CTA, ICON_BUTTON, INPUT } from './ui';
 
@@ -60,7 +61,6 @@ export function TaskBoard({ thread, agents }: { thread: Thread; agents: AgentDef
 
   return (
     <section aria-label="Task board" className="min-h-0 flex-1 overflow-auto p-2 lg:p-3">
-      <p className="mb-2 text-meta text-muted">The Head of Staff and the planner keep this board up to date, and you can edit it too. Assignment does not start an agent.</p>
       <form
         aria-label={editing ? 'Edit task' : 'New task'}
         className="mb-3 flex flex-wrap items-end gap-1.5"
@@ -89,6 +89,7 @@ export function TaskBoard({ thread, agents }: { thread: Thread; agents: AgentDef
         </label>
         <button type="submit" disabled={busy || !title.trim()} className={CTA}>{editing ? 'Save task' : 'Add task'}</button>
         {editing && <button type="button" onClick={clear} disabled={busy} className={BUTTON}>Cancel edit</button>}
+        <InfoTip label="Task board" className="mb-[6px]">The Head of Staff and the planner keep this board up to date, and you can edit it too. Assignment does not start an agent.</InfoTip>
       </form>
       {problem && <p role="alert" className="mb-2 text-muted">{problem}</p>}
       <div className="overflow-x-auto pb-1">
