@@ -225,7 +225,7 @@ export function Film() {
     return (
       <section id="how" className="border-t border-line bg-rail py-16 md:py-[104px]">
         <div className="mx-auto w-full max-w-[1200px] px-4 md:px-6">
-          <Intro title="One request, from the first word to the merge.">Follow a single thread through the five steps every piece of work goes through.</Intro>
+          <Intro title="One request, from the first word to the merge.">Follow one thread through the five steps every piece of work takes.</Intro>
           <ol className="mt-12 grid gap-12">
             {ACTS.map(({ title, text, Visual }) => (
               <li key={title} className="grid gap-6 lg:grid-cols-[4fr_6fr] lg:gap-12">

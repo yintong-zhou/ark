@@ -40,7 +40,7 @@ function Bar({ g, go }: { g: Gauge; go: boolean }) {
 }
 
 const EFFORTS = { claude: ['low', 'medium', 'high', 'xhigh', 'max'], codex: ['low', 'medium', 'high', 'xhigh'] } as const;
-const MODEL = { claude: 'sonnet', codex: 'gpt-6' } as const;
+const MODEL = { claude: 'sonnet', codex: 'gpt-6-sol' } as const;
 const NAME = { claude: 'Claude Code', codex: 'Codex' } as const;
 type Engine = keyof typeof EFFORTS;
 

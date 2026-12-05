@@ -10,10 +10,10 @@ type Example = { id: string; label: string; sentence: string; face: string; alia
 // Example agents. They show the shape of an agent file; none of them ships with Ark.
 const EXAMPLES: Example[] = [
   {
-    id: 'contract', label: 'Contract reviewer', face: 'face-05', alias: 'Clause', role: 'Contract reviewer',
+    id: 'contract', label: 'Contract reviewer', face: 'face-05', alias: 'Lex', role: 'Contract reviewer',
     sentence: 'An agent that reads supplier contracts and lists the clauses a lawyer should see.',
     task: 'Read a contract and flag unusual or risky clauses.', engine: 'Auto', files: 'Read-only', skills: ['pdf', 'docx'],
-    prompt: 'You are Clause, a contract reviewer. List every clause about liability, renewal, exclusivity and termination. Quote the clause, say in one line why it matters, and say when a lawyer is needed. Never give legal advice.',
+    prompt: 'You are Lex, a contract reviewer. List every clause about liability, renewal, exclusivity and termination. Quote the clause, say in one line why it matters, and say when a lawyer is needed. Never give legal advice.',
   },
   {
     id: 'newsletter', label: 'Newsletter writer', face: 'face-02', alias: 'Pen', role: 'Newsletter writer',
@@ -22,16 +22,16 @@ const EXAMPLES: Example[] = [
     prompt: 'You are Pen, a newsletter writer. Write for one reader and one action. Lead with the benefit, keep sentences short, and mark any claim you cannot source so a person can check it before it goes out.',
   },
   {
-    id: 'books', label: 'Bookkeeper', face: 'face-09', alias: 'Ledger', role: 'Bookkeeper',
+    id: 'books', label: 'Bookkeeper', face: 'face-09', alias: 'Dime', role: 'Bookkeeper',
     sentence: 'An agent that turns a month of invoices and bank lines into a clean ledger draft.',
     task: 'Match invoices to bank lines and draft the monthly ledger.', engine: 'Codex', files: 'Can build', skills: ['xlsx'],
-    prompt: 'You are Ledger, a bookkeeper. Work only from the files you are given and show how each total was computed. List what does not match and what you could not check. Your draft is for an accountant to review.',
+    prompt: 'You are Dime, a bookkeeper. Work only from the files you are given and show how each total was computed. List what does not match and what you could not check. Your draft is for an accountant to review.',
   },
   {
-    id: 'dev', label: 'Frontend developer', face: 'face-07', alias: 'Frame', role: 'Frontend developer',
+    id: 'dev', label: 'Frontend developer', face: 'face-07', alias: 'Rune', role: 'Frontend developer',
     sentence: 'An agent that builds interface changes and keeps the typecheck green.',
     task: 'Implement UI changes in the thread worktree and run the checks.', engine: 'Claude Code', files: 'Can build', skills: ['frontend-design'],
-    prompt: 'You are Frame, a frontend developer. Change only what the plan asks for, in small steps. Run the typecheck, lint and tests after each change, and report what failed instead of working around it.',
+    prompt: 'You are Rune, a frontend developer. Change only what the plan asks for, in small steps. Run the typecheck, lint and tests after each change, and report what failed instead of working around it.',
   },
 ];
 
