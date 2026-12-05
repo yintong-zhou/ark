@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { ThemeMode, ViewMode } from '@shared/types';
 import { AGENT_NAME } from '../agents';
 import { Choice } from '../components/Choice';
+import { InfoTip } from '../components/InfoTip';
 import { Page } from '../components/Page';
 import { applyTheme } from '../theme';
 import { INPUT } from '../components/ui';
@@ -14,8 +15,7 @@ const VIEWS: ViewMode[] = ['compact', 'detailed'];
 function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-1 border-b border-divider pb-3">
-      <h2 className="text-body">{title}</h2>
-      {hint && <p className="text-muted">{hint}</p>}
+      <h2 className="flex items-center gap-[4px] text-body">{title}{hint && <InfoTip label={title}>{hint}</InfoTip>}</h2>
       {children}
     </section>
   );

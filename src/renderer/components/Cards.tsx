@@ -88,7 +88,8 @@ export function PlanCard({ text, active, pending, start, roles, name, onLink }: 
   const phases = parsePhases(text);
   const builds = phases.map((phase, i) => {
     const id = phase.builder && roles?.builders.includes(phase.builder) ? phase.builder : roles?.builders[0];
-    return `Phase ${i + 1} - ${id ? name(id) : 'none'}`;
+    // the size picks the builder's and code reviewer's model, so the user sees it before Start build
+    return `Phase ${i + 1} - ${id ? name(id) : 'none'}${phase.size ? ` (${phase.size}: ${phase.size === 'minor' ? 'lighter' : 'strongest'} model)` : ''}`;
   }).join(', ');
   return (
     <Card>

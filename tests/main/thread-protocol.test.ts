@@ -105,6 +105,24 @@ test('parsePhases ignores a numbered sub-heading before the first phase', () => 
   expect(parsePhases(md).map((p) => p.title)).toEqual(['Setup', 'API']);
 });
 test('parsePhases is empty for a plan without numbered headings', () => expect(parsePhases('# Plan\n## Setup\nx')).toEqual([]));
+test('parsePhases reads a [minor] or [major] size before or after the builder, and strips both from the title', () => {
+  const md = '## Phase 1: Copy (@pen) [minor]\na\n## Phase 2: Auth [Major] (@rune)\nb\n## Phase 3: API\nc\n## Phase 4: Odd [huge]\nd';
+  expect(parsePhases(md).map(({ title, builder, size }) => ({ title, builder, size }))).toEqual([
+    { title: 'Copy', builder: 'pen', size: 'minor' },
+    { title: 'Auth', builder: 'rune', size: 'major' },
+    { title: 'API', builder: undefined, size: undefined },
+    { title: 'Odd [huge]', builder: undefined, size: undefined },
+  ]);
+});
+test('the planner and the Head of Staff are told how to size phases', () => {
+  expect(MEMBER_PROTOCOL).toContain('" [minor]"');
+  expect(HEAD_PROTOCOL).toContain('" [major]"');
+});
+test('the build summary carries the quality lines when there are any', () => {
+  const base = { branch: 'b', phases: [], tokens: [], windows: [] };
+  expect(NOTES.summary({ ...base, quality: ['Total: 1K tokens'] })).toContain('Quality per token');
+  expect(NOTES.summary(base)).not.toContain('Quality per token');
+});
 test('parseReply reads a review pass and a review with findings', () => {
   expect(parseReply(block({ review: 'pass' })).control).toEqual({ kind: 'review', pass: true, findings: [] });
   expect(parseReply(block({ review: 'changes', findings: ['null check'] })).control).toEqual({ kind: 'review', pass: false, findings: ['null check'] });

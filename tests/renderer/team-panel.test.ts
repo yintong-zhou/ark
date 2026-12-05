@@ -17,8 +17,24 @@ test('Thread cost labels a list-price estimate as an estimate and says when one 
   const html = renderToStaticMarkup(createElement(TeamPanel, { thread, messages, agents: [] }));
   expect(html).toContain('About $0.78 at standard API list prices (estimate)');
   expect(html).toContain('API estimate unavailable');
-  expect(html).toContain('Estimated at standard public API list prices as of');
+  // the list-price caveat sits behind an info button; its text renders only when opened
+  expect(html).toContain('aria-label="About Thread cost"');
+  expect(html).not.toContain('Estimated at standard public API list prices as of');
   expect(html).not.toMatch(/at least|lower bound|no public api price/i);
+});
+
+test('a thread with a build shows each phase with its size, cost and rounds', () => {
+  const thread = {
+    phase: 'build', team: [], status: 'running',
+    build: { worktree: 'w', branch: 'b', plan: 'p', current: 0, phases: [{ title: 'Fix copy', text: '', size: 'minor', step: 'develop', rounds: 1, notes: 2, open: 0, failedChecks: 1, builder: 'dev' }] },
+  } as unknown as Thread;
+  const messages = [{ kind: 'phase', seq: 1, at: 0, index: 0 } as ThreadMessage, turn(2, 'claude-sonnet-5-5', { input: 1000, cached: 0, output: 100 })];
+  const html = renderToStaticMarkup(createElement(TeamPanel, { thread, messages, agents: [{ id: 'dev', name: 'Rune' } as never] }));
+  expect(html).toContain('Quality and tokens');
+  expect(html).toContain('1. Fix copy');
+  expect(html).toContain('Minor - Rune - in progress');
+  expect(html).toContain('sent back 1, 2 findings, checks failed 1');
+  expect(html).toContain('was sized minor but was sent back 1 time');
 });
 
 // One row of the panel, by the agent's id shown as its name.

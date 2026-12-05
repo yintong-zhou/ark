@@ -31,9 +31,13 @@ export type BoardOp =
 export const REVIEW_ROUNDS = 2;
 export const BUILD_TURN_MS = 3_600_000; // developer turns, approvals included
 export type PhaseStep = 'develop' | 'review' | 'security' | 'blocked' | 'done';
+/** The planner's estimate of a phase's weight (absent = normal): it picks the tier its builder and reviewers run at. */
+export type PhaseSize = 'minor' | 'major';
 export type BuildPhase = {
   title: string; text: string; step: PhaseStep;
   builder?: string;
+  size?: PhaseSize;
+  failedChecks?: number; // check runs that failed, all rounds
   base?: string;      // commit the phase started from (set when it starts)
   commit?: string;    // last commit Ark made for it
   rounds: number;     // times the developer was sent back (checks or reviews)

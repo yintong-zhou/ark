@@ -21,12 +21,13 @@ import { autonomous, modeOf, permissionMode, PERMISSION_LABEL, type PermissionMo
 import { decideApproval } from '../engines/approval-policy';
 import { CLAUDE_TIER_MODEL, CODEX_TIER_EFFORT } from '../engines/models';
 import { tokensBy, windowLines } from '@shared/thread-view';
+import { qualityLines, qualityReport } from '@shared/quality';
 import { mergeTags } from '@shared/tokens';
 import type { ChatEvent, TurnResult, UsageWindow } from '@shared/types';
 import { moveWindows } from '@shared/usage-math';
 import type { AgentRunner } from '../agent-runner';
 import type { Catalog } from '../catalog';
-import { afterBuildUser, afterChecks, afterManager, afterReview, openPoints, startBuild, withPhase, type BuildStep } from './build-rules';
+import { afterBuildUser, afterChecks, afterManager, afterReview, openPoints, phaseLevel, startBuild, withPhase, type BuildStep } from './build-rules';
 import { formatForAgent, NOTES, parsePhases, parseReply, REQUEST_MAX, withProtocol, type ThreadRole } from './protocol';
 import { afterReply, afterUser, approveTeam, mentionOf, needsHandoff, type Step } from './rules';
 import type { ThreadStore } from './store';
@@ -78,6 +79,7 @@ export class Conductor {
   // ponytail: live sessions stay open until Ark quits; only the speaker's is stopped when the thread pauses or fails (or hands off). Stopping idle threads' sessions is the upgrade if the process count matters.
   private readonly sessions = new Map<string, Map<string, string>>(); // threadId -> agentId -> chatId
   private readonly engines = new Map<string, EngineId>(); // chatId -> the engine that runs it
+  private readonly tiers = new Map<string, Level>(); // chatId -> the tier it runs at (its level, unless the model is locked)
   private readonly pending = new Map<string, Map<number, { chatId: string; id: string }>>(); // threadId -> approval seq -> engine request
   // threadId -> the pending project code card; in memory only, so after a restart the card shows as expired and is asked again.
   private readonly consent = new Map<string, { seq: number; done: (allow: boolean | undefined) => void; kind?: ReviewKind }>();
@@ -601,6 +603,7 @@ export class Conductor {
 
   private stopChat(chatId: string): void {
     this.engines.delete(chatId);
+    this.tiers.delete(chatId);
     try {
       this.deps.runner.stop(chatId);
     } catch {
@@ -785,6 +788,7 @@ export class Conductor {
       }
       chats.set(agent, chatId);
       this.engines.set(chatId, started.engine);
+      this.tiers.set(chatId, atLevel(def, o.level).tier);
       const previous = t.assignments?.[agent];
       t = { ...t, assignments: { ...t.assignments, [agent]: { engine: started.engine, model: started.model } } };
       const changed = !previous || previous.engine !== started.engine || previous.model !== started.model;
@@ -1071,8 +1075,8 @@ export class Conductor {
           const r = await this.speak(t, agent, gen, {
             build: { cwd: b.worktree, lead: NOTES.review({ kind: step.who, phase: p.text, diff, worktree: b.worktree, requests, requestsIncomplete, ...(report?.kind === 'agent' && report.text && { outcome: report.text }) }) },
             note: step.retry,
-            // A consequential review (a hard request) runs one level up; atLevel keeps a locked model as it is.
-            role: 'reviewer', level: t.difficulty === 'hard' ? 'heavy' : 'standard',
+            // The phase's size picks the level (a hard request reviews a normal phase one level up).
+            role: 'reviewer', level: phaseLevel(p, step.who, t.difficulty),
           });
           if (!r) return;
           this.dropSession(id, agent);
@@ -1097,6 +1101,7 @@ export class Conductor {
                   const [a, model] = k.split('\n');
                   return `${names[a] ?? a} (${model}): ${x.input} in / ${x.output} out`;
                 }),
+                quality: qualityLines(qualityReport(store.messages(id), t.build)!, names),
                 windows: windowLines(t.windows),
                 git: step.do === 'summary' ? await this.deps.gitState?.(t).catch(() => undefined) : undefined,
               });
@@ -1125,6 +1130,13 @@ export class Conductor {
         } else {
           note = step.why === 'checks' ? NOTES.checksFailed(step.results ?? []) : step.why === 'review' ? NOTES.fix : NOTES.userFix;
         }
+        // A minor phase sent back moves up to normal weight: the light session gives way to a fresh one, which reads the
+        // phase from its start (the findings included).
+        // Compared as the tier the session actually runs at: a locked model keeps its tier, so its session stays.
+        const level = phaseLevel(p, 'builder');
+        const chat = this.sessions.get(id)?.get(builder);
+        const def = this.def(builder);
+        if (chat && def && this.tiers.get(chat) !== atLevel(def, level).tier) this.dropSession(id, builder);
         // The user wrote something the developer has not read: a fresh session starts just before it, and every turn says so.
         const unread = this.unreadByDeveloper(t);
         if (unread !== undefined && !(step.do === 'fix' && step.why === 'user')) note = note ? `${note}
@@ -1144,7 +1156,7 @@ ${NOTES.userFix}` : NOTES.userFix;
         const r = await this.speak(t, builder, gen, {
           build: { cwd: b.worktree, permissions: 'build', lead, since: Math.min(this.phaseSeq(id, b, b.current), (unread ?? Infinity) - 1) },
           note,
-          role: 'builder', level: 'standard',
+          role: 'builder', level,
           timeoutMs: BUILD_TURN_MS,
         });
         if (!r) return;
