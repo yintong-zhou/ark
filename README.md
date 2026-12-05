@@ -205,12 +205,23 @@ Windows) and refuses to start a Codex agent if a read-only command can still wri
 ## Task board
 
 Open a thread and press **Tasks** to view its board. Add a title, optionally assign an agent from the thread's approved
-team, and choose **To do**, **In progress** or **Done**. Change a card's status from its menu, or use **Edit** to rename
-or reassign it. **Delete** asks first. **Conversation** returns to the messages.
+team, add a note on where the card stands, and choose **To do**, **In progress**, **Blocked** or **Done**. Change a
+card's status from its menu or by dragging it to another column, or use **Edit** to rename or reassign it. **Delete** asks first. **Conversation** returns
+to the messages.
 
-The board is saved with the thread and survives restarting Ark. Agents receive its current state on their next turn,
-including fresh build sessions. Assignment does not start an agent or change the team's turn order; editing cards leaves
-running turns and approval cards alone. Up to 100 tasks per thread, with titles up to 200 characters.
+The board is saved with the thread and survives restarting Ark. Each card shows when it started, how long it has run or
+took, and who last changed it (you or an agent). Agents receive the board on their next turn, including fresh build
+sessions. Assignment does not start an agent or change the team's turn order; editing cards leaves running turns and
+approval cards alone. Up to 100 tasks per thread, titles up to 200 characters, notes up to 300.
+
+**The Head of Staff and the planner keep the board for you.** Only they can change it: they add cards and move them
+(`board` in their Ark block, beside the usual instruction or alone), and Ark posts a line in the conversation with what
+changed and what it refused (an agent outside the team, an unknown card). Other agents read the board but cannot edit
+it, and no agent can delete a card. You can still edit everything yourself.
+
+**Progress bar.** Under the thread's title a bar shows how far the thread is: while a build runs it counts the plan's
+phases (Ark moves them), otherwise the board's done cards (one in progress counts as half). It is hidden when there is
+nothing to measure. There is no time estimate: Ark shows what is done, not a guess about what is left.
 
 ## Files and editor
 

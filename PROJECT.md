@@ -111,8 +111,10 @@ Ark ships no catalog agents. The built-in Head of Staff selects the user's agent
 
 ## Extra features: current step
 
-The **thread task board** is complete: user-managed cards in To do / In progress / Done, assigned
-to members of the approved team and included in each agent's next turn. Assignment does not schedule a turn. Remaining
+The **thread task board** is complete: cards in To do / In progress / Blocked / Done with a note, start and finish times
+and the author of the last change, assigned to members of the approved team and included in each agent's next turn. The
+user edits freely; the Head of Staff and the planner may add and move cards from their Ark block (no deleting). The thread
+header shows a progress bar (build phases while building, otherwise the board). Assignment does not schedule a turn. Remaining
 extras (shared project memory, checkpoints/rollback and API-key setup for Claude Code and Codex) still need a priority
 order. OpenCode execution and configuration are on hold.
 

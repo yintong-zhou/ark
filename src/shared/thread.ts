@@ -20,9 +20,14 @@ export type TeamPick = { agent: string; reason: string };
 export type Difficulty = 'easy' | 'hard';
 export type ReviewKind = 'code' | 'security';
 export type Roles = { planner?: string; builders: string[]; codeReview?: string; securityReview?: string };
-export type TaskStatus = 'todo' | 'doing' | 'done';
-export type TaskInput = { title: string; status: TaskStatus; agent?: string };
-export type ThreadTask = TaskInput & { id: string };
+export type TaskStatus = 'todo' | 'doing' | 'blocked' | 'done';
+export type TaskInput = { title: string; status: TaskStatus; agent?: string; note?: string };
+/** Times and `by` are stamped in main, never taken from the renderer or an agent; `by` is 'user' or an agent id. */
+export type ThreadTask = TaskInput & { id: string; createdAt?: number; startedAt?: number; doneAt?: number; by?: string };
+/** An edit the Head of Staff or the planner makes to the board: `set` is a card's short id. Agents cannot delete cards. */
+export type BoardOp =
+  | { add: string; status?: TaskStatus; agent?: string; note?: string }
+  | { set: string; title?: string; status?: TaskStatus; agent?: string; note?: string };
 export const REVIEW_ROUNDS = 2;
 export const BUILD_TURN_MS = 3_600_000; // developer turns, approvals included
 export type PhaseStep = 'develop' | 'review' | 'security' | 'blocked' | 'done';

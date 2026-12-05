@@ -282,3 +282,11 @@ test('git proposal is accepted only from the manager after a build', () => {
   expect(afterReply(th(), MANAGER, control, undefined).thread.retried).toBe(true);
   expect(afterReply(th({ phase: 'done' }), MANAGER, control, undefined).thread.retried).toBe(true);
 });
+
+test('a board edit alone gives the Head another turn, and gives a member back to the Head', () => {
+  expect(afterReply(th(), MANAGER, undefined, undefined, undefined, true).step).toEqual({ do: 'turn', agent: MANAGER, note: NOTES.boardChanged });
+  expect(afterReply(th(), 'planner', undefined, undefined, undefined, true).step).toEqual({ do: 'turn', agent: MANAGER });
+  // without the edit, the Head's missing instruction is still corrected, and nothing changes in the team phase
+  expect(afterReply(th(), MANAGER, undefined, undefined).thread.retried).toBe(true);
+  expect(afterReply(th({ phase: 'team' }), MANAGER, undefined, undefined, undefined, true).thread.retried).toBe(true);
+});
