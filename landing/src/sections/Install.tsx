@@ -18,15 +18,16 @@ export function Install() {
     <Section id="install">
       <div className="grid grid-cols-1 gap-10 lg:grid-cols-[1fr_1fr] lg:gap-16">
         <div className="min-w-0">
-          <h2 className="max-w-[16ch] text-[clamp(2rem,4vw,3rem)] leading-[1.1] tracking-[-0.015em]">Bring your agents together.</h2>
+          <h2 className="max-w-[16ch] text-[clamp(2rem,4vw,3rem)] leading-[1.1] tracking-[-0.015em]">Give your agents a job.</h2>
           <p className="mt-4 max-w-[52ch] text-[17px] leading-7">
-            Ark is free and open source. A packaged release is not published yet, so for now you build the Windows installer yourself.
+            Ark is free and open source. Create your own agents or add a ready team, then give them a job. A packaged release is not published yet, so for now you build the Windows installer yourself.
           </p>
           <div className="mt-8">
             <Button href={REPO}>View on GitHub</Button>
           </div>
           <ul className="mt-8 grid gap-1 text-sm text-muted">
             <li>Windows, with Node.js 22 or newer.</li>
+            <li>After installing, open a new terminal and run ark start.</li>
             <li>Runs Claude Code and Codex. OpenCode is detected; running it from Ark is on hold.</li>
             <li>MIT license.</li>
           </ul>

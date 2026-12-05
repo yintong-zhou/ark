@@ -7,15 +7,15 @@ import { ENTER, EASE } from '../motion';
 // The hero: a faithful, scripted copy of an Ark thread (rail, threads, conversation, team). It plays once
 // when it scrolls into view and then stops; the quick replies are the visitor's to press.
 
-type Who = 'you' | 'hos' | 'nova' | 'jarvis' | 'killua';
+type Who = 'you' | 'hos' | 'maya' | 'wren' | 'aegis';
 const WHO: Record<Who, { name: string; face?: string; model?: string }> = {
   you: { name: 'You' },
   hos: { name: 'Head of Staff', face: 'face-head' },
-  nova: { name: 'Nova', face: 'face-04', model: 'Claude Opus' },
-  jarvis: { name: 'Jarvis', face: 'face-02', model: 'Claude Sonnet' },
-  killua: { name: 'Killua', face: 'face-06', model: 'Codex' },
+  maya: { name: 'Maya', face: 'face-04', model: 'Claude Opus' },
+  wren: { name: 'Wren', face: 'face-02', model: 'Claude Sonnet' },
+  aegis: { name: 'Aegis', face: 'face-06', model: 'Codex' },
 };
-const TEAM: Who[] = ['hos', 'nova', 'jarvis', 'killua'];
+const TEAM: Who[] = ['hos', 'maya', 'wren', 'aegis'];
 
 type Msg = { who: Who; time: string; body: ReactNode; ask?: boolean; team?: boolean };
 
@@ -24,30 +24,30 @@ const Mention = ({ children }: { children: ReactNode }) => (
 );
 
 const SCRIPT: Msg[] = [
-  { who: 'you', time: '10:41', body: 'The checkout total is off by a cent when a discount applies. Can you fix it and add a test?' },
-  { who: 'hos', time: '10:41', body: 'Understood. Nova plans, Jarvis builds, Killua reviews.', team: true },
-  { who: 'nova', time: '10:42', body: 'The discount is applied before rounding, so every line loses a fraction. Round once, after the sum.' },
-  { who: 'killua', time: '10:42', body: 'I expect a test with three discounted lines. Jarvis, start with that.' },
+  { who: 'you', time: '10:41', body: 'Write our autumn newsletter and a short LinkedIn post. Same offer in both: 15% off for returning customers.' },
+  { who: 'hos', time: '10:41', body: 'Understood. Maya plans, Wren writes, Aegis checks the claims.', team: true },
+  { who: 'maya', time: '10:42', body: 'One offer, two formats. The newsletter leads with the discount, the post leads with a customer story.' },
+  { who: 'aegis', time: '10:42', body: 'I will check the offer wording and the sponsorship line before anything goes out. Wren, keep the end date in both.' },
   {
-    who: 'jarvis',
+    who: 'wren',
     time: '10:43',
     ask: true,
     body: (
       <>
-        <Mention>@you</Mention> The invoice PDF rounds the same way. Change it too?
+        <Mention>@you</Mention> The brief says the offer ends on the 30th, but the shop page says the 31st. Which date do we print?
       </>
     ),
   },
 ];
-const REPLIES = ['Yes, both', 'Checkout only'];
-const ROLES: Partial<Record<Who, string>> = { nova: 'plans', jarvis: 'builds', killua: 'reviews' };
+const REPLIES = ['The 30th', 'The 31st'];
+const ROLES: Partial<Record<Who, string>> = { maya: 'plans', wren: 'writes', aegis: 'reviews' };
 
 function TeamCard() {
   return (
     <div className="mt-2 max-w-[640px] rounded-card bg-raised p-4">
       <p className="text-xs tracking-[0.04em] text-muted">Team</p>
       <ul className="mt-3 grid gap-3">
-        {(['nova', 'jarvis', 'killua'] as const).map((w) => (
+        {(['maya', 'wren', 'aegis'] as const).map((w) => (
           <li key={w} className="flex items-center gap-3">
             <Avatar face={WHO[w].face!} size={28} />
             <span className="text-[15px] text-ink">{WHO[w].name}</span>
@@ -144,7 +144,7 @@ export function ThreadDemo() {
     return () => timers.forEach(window.clearTimeout);
   }, [inView, reduced]);
 
-  // Jarvis answers a moment after the visitor's reply.
+  // Wren answers a moment after the visitor's reply.
   useEffect(() => {
     if (!reply) return;
     const t = window.setTimeout(() => setDone(true), 900);
@@ -168,7 +168,7 @@ export function ThreadDemo() {
       {/* Project rail */}
       <div className="hidden flex-col items-center gap-3 bg-rail py-4 md:flex">
         <img src="/logo.png" alt="" width="32" height="32" className="mb-2 size-8" />
-        {['St', 'Ap', 'Ar'].map((t, i) => (
+        {['Ma', 'Ap', 'Ar'].map((t, i) => (
           <span
             key={t}
             aria-hidden
@@ -182,12 +182,12 @@ export function ThreadDemo() {
       {/* Threads */}
       <div className="hidden flex-col gap-1 border-r border-line bg-sidebar p-3 md:flex">
         <p className="px-2 pb-1 pt-2 text-xs tracking-[0.04em] text-muted">Projects</p>
-        <p className="px-2 pb-2 font-heading text-[15px] font-semibold text-ink">storefront</p>
+        <p className="px-2 pb-2 font-heading text-[15px] font-semibold text-ink">marketing</p>
         {[
-          ['fix-cart-total', true],
-          ['dark-mode-settings', false],
-          ['upgrade-vite', false],
-          ['flaky-login-test', false],
+          ['autumn-newsletter', true],
+          ['price-page-copy', false],
+          ['hiring-post', false],
+          ['q3-budget-draft', false],
         ].map(([name, selected]) => (
           <div
             key={name as string}
@@ -203,9 +203,9 @@ export function ThreadDemo() {
       {/* Conversation */}
       <div className="flex min-h-0 flex-col">
         <div className="flex h-12 shrink-0 items-center gap-4 border-b border-line px-4 md:px-6">
-          <p className="shrink-0 font-heading text-base font-semibold text-ink">fix-cart-total</p>
+          <p className="shrink-0 font-heading text-base font-semibold text-ink">autumn-newsletter</p>
           <span className="shrink-0 text-sm text-muted">{phase}</span>
-          <span className="hidden truncate text-sm text-muted sm:block">Round totals once, after the discount</span>
+          <span className="hidden truncate text-sm text-muted sm:block">One offer, two formats</span>
         </div>
         <div className="flex min-h-0 flex-1 flex-col justify-end gap-4 overflow-hidden px-3 pb-4 pt-6 [mask-image:linear-gradient(to_bottom,transparent,black_56px)] md:px-5">
           {shown.map((m, i) => (
@@ -215,11 +215,9 @@ export function ThreadDemo() {
           {done && (
             <Message
               m={{
-                who: 'jarvis',
+                who: 'wren',
                 time: '10:44',
-                body: both
-                  ? 'On it. Changing both, building in ark/fix-cart-total-3f2a.'
-                  : 'Checkout only. Building in ark/fix-cart-total-3f2a.',
+                body: `On it. Writing both in ark/autumn-newsletter-3f2a, ending on the ${both ? '30th' : '31st'}.`,
               }}
               answered
               onReply={setReply}

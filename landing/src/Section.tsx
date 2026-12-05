@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react';
 import { cn } from './cn';
+import { Lines, Wipe } from './fx';
 
 /** One band of the page. Bands are separated by surface tone and a 1px divider, never by shadows. */
 export function Section({ id, tone = 'rail', children }: { id?: string; tone?: 'rail' | 'content'; children: ReactNode }) {
   return (
-    <section id={id} className={cn('scroll-mt-14 border-t border-line py-16 md:py-[104px]', tone === 'rail' ? 'bg-rail' : 'bg-content')}>
-      <div className="mx-auto w-full max-w-[1200px] px-4 md:px-6">{children}</div>
+    <section id={id} className={cn('scroll-mt-14 overflow-hidden border-t border-line py-16 md:py-[104px]', tone === 'rail' ? 'bg-rail' : 'bg-content')}>
+      <Wipe className="mx-auto w-full max-w-[1200px] px-4 md:px-6">{children}</Wipe>
     </section>
   );
 }
@@ -14,7 +15,7 @@ export function Section({ id, tone = 'rail', children }: { id?: string; tone?: '
 export function Intro({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="max-w-[60ch]">
-      <h2 className="text-[clamp(2rem,4vw,3rem)] leading-[1.1] tracking-[-0.015em]">{title}</h2>
+      <h2 className="text-[clamp(2rem,4vw,3rem)] leading-[1.1] tracking-[-0.015em]"><Lines lines={[title]} view /></h2>
       <p className="mt-4 text-[17px] leading-7">{children}</p>
     </div>
   );

@@ -20,9 +20,13 @@ output directory `dist`. No `vercel.json` is needed.
 
 - Colors, fonts, radii and spacing come from `../brand-guidelines.md` (tokens in `src/index.css`). Fonts are bundled
   with `@fontsource`, so the page loads nothing from a CDN.
-- Motion uses the `motion` package with the app's own easing and durations (`src/motion.tsx`). The hero thread plays once and
-  stops; everything stops under `prefers-reduced-motion`.
+- Motion uses the `motion` package with the app's own easing and durations (`src/motion.tsx`). The headline lines rise out of masks on load
+  and the hero thread plays once. The rest is driven by scroll (`src/fx.tsx`): words that light up as they are read, the pinned "how it works"
+  film (`sections/Film.tsx`, five acts on one scroll timeline), a clip-path wipe as each band opens and a progress line at the top. Scroll-linked
+  ranges must stay inside 0..1. Under `prefers-reduced-motion` the film becomes a plain list and nothing moves.
 - The agent avatars (`src/assets/avatars/`) mirror the app assets. Keep both sets in step.
+- The page presents Ark as a system of agents for any kind of work, not only code. Team rosters are in `src/content.ts` and mirror
+  `src/main/services/team-templates.ts`; keep them in step.
 - Copy claims only what `../README.md` says. Usage figures are examples, and the page says so.
 - `src/content.ts` holds the repository link and the build steps. No release is published yet, so the page points to the
   repository; when one exists, link the download there.

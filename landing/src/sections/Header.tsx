@@ -3,9 +3,11 @@ import { Menu, X } from 'lucide-react';
 import { REPO } from '../content';
 
 const LINKS = [
-  { href: '#usage', label: 'Usage' },
-  { href: '#threads', label: 'Threads' },
+  { href: '#how', label: 'How it works' },
+  { href: '#agents', label: 'Agents' },
+  { href: '#teams', label: 'Teams' },
   { href: '#control', label: 'Control' },
+  { href: '#usage', label: 'Usage' },
   { href: '#tools', label: 'Tools' },
 ];
 
@@ -46,9 +48,9 @@ export function Header() {
           <img src="/logo.png" alt="" width="28" height="28" className="size-7" />
           Ark
         </a>
-        <nav aria-label="Sections" className="hidden items-center gap-8 md:flex">
+        <nav aria-label="Sections" className="hidden items-center gap-5 md:flex lg:gap-8">
           {LINKS.map((l) => (
-            <a key={l.href} href={l.href} className="text-[15px] text-body transition-colors hover:text-ink">
+            <a key={l.href} href={l.href} className="text-sm text-body transition-colors hover:text-ink lg:text-[15px]">
               {l.label}
             </a>
           ))}
