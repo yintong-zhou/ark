@@ -23,7 +23,7 @@ function Request({ a }: { a: P }) {
   const send = useTransform(a, [0.8, 0.92], [0.35, 1], { clamp: true });
   return (
     <Shell>
-      <p className="text-xs tracking-[0.04em] text-muted">New thread in marketing</p>
+      <p className="label">New thread in marketing</p>
       <div className="rounded-frame bg-sidebar p-4 shadow-[inset_0_1px_2px_rgb(0_0_0/0.35)]">
         <p className="min-h-[7.5rem] text-[17px] leading-7 text-ink md:min-h-[6rem]">
           <motion.span>{text}</motion.span>
@@ -91,7 +91,7 @@ function Say({ a, from, face, name, children, ask }: { a: P; from: number; face:
   const bar = win(a, 0.78, 0.92);
   return (
     <motion.div style={{ opacity: t, y }} className="relative flex gap-3 pl-3">
-      {ask && <motion.span aria-hidden style={{ scaleY: bar }} className="absolute inset-y-0 left-0 w-0.5 origin-top rounded-full bg-accent" />}
+      {ask && <motion.span aria-hidden style={{ scaleY: bar }} className="absolute inset-y-0 left-0 w-0.5 origin-top rounded-full bg-warning" />}
       <Avatar face={face} size={36} />
       <div className="min-w-0">
         <p className="text-[15px] text-ink">{name}</p>
@@ -120,9 +120,9 @@ function FileRow({ a, name, from }: { a: P; name: string; from: number }) {
   return (
     <li className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2">
       <span className="font-mono text-[13px] text-ink">{name}</span>
-      <motion.span style={{ opacity: done }} className="text-xs text-muted">A</motion.span>
-      <span className="col-span-2 block h-1.5 overflow-hidden rounded-full bg-raised">
-        <motion.span style={{ scaleX: t }} className="block h-full origin-left rounded-full bg-body" />
+      <motion.span style={{ opacity: done }} className="font-mono text-[11px] text-muted">A</motion.span>
+      <span className="col-span-2 block h-1 overflow-hidden rounded-full bg-raised">
+        <motion.span style={{ scaleX: t }} className="block h-full origin-left rounded-full bg-accent" />
       </span>
     </li>
   );

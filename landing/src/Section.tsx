@@ -22,7 +22,7 @@ export function Intro({ title, children }: { title: string; children: ReactNode 
 }
 
 const base =
-  'inline-flex h-11 items-center justify-center gap-2 rounded-control px-5 text-[15px] font-medium transition-colors duration-150 shadow-[inset_0_1px_0_rgb(222_225_230/0.12),0_1px_2px_rgb(0_0_0/0.3)]';
+  'inline-flex h-11 items-center justify-center gap-2 rounded-control px-5 text-[15px] font-medium transition-colors duration-150';
 
 /** The accent is for calls to action: one primary button per view. */
 export function Button({ href, kind = 'primary', children }: { href: string; kind?: 'primary' | 'ghost'; children: ReactNode }) {
@@ -31,7 +31,7 @@ export function Button({ href, kind = 'primary', children }: { href: string; kin
       href={href}
       target={href.startsWith('http') ? '_blank' : undefined}
       rel={href.startsWith('http') ? 'noreferrer' : undefined}
-      className={cn(base, kind === 'primary' ? 'bg-accent text-rail hover:brightness-110' : 'bg-raised text-ink hover:bg-raised/70')}
+      className={cn(base, kind === 'primary' ? 'bg-accent text-rail hover:brightness-110' : 'border border-line bg-sidebar text-ink hover:border-strong')}
     >
       {children}
     </a>

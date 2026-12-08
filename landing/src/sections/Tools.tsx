@@ -8,7 +8,7 @@ import { ENTER, SLIDE } from '../motion';
 const Mono = ({ children, className }: { children: ReactNode; className?: string }) => (
   <div className={cn('font-mono text-[13px] leading-6', className)}>{children}</div>
 );
-const Letter = ({ c }: { c: string }) => <span className="ml-auto text-xs text-muted">{c}</span>;
+const Letter = ({ c }: { c: string }) => <span className="ml-auto font-mono text-[11px] text-muted">{c}</span>;
 
 // Small, static copies of each tool. They are drawn here, not captured, so they stay sharp at any size.
 const FilesPane = () => (
@@ -59,7 +59,7 @@ const GitPane = () => (
   <div className="h-full bg-sidebar p-4 text-sm">
     <p className="text-ink">ark/fix-cart-total-3f2a</p>
     <p className="mt-1 text-muted">2 commits left to merge into main</p>
-    <p className="mt-5 text-xs tracking-[0.04em] text-muted">Changes - 3</p>
+    <p className="mt-5 label">Changes · 3</p>
     <div className="mt-2 grid">
       {[
         ['src/cart.ts', 'M'],
@@ -111,7 +111,7 @@ const TasksPane = () => {
       <div className="grid h-full grid-cols-3 gap-px bg-line">
         {COLS.map((c, i) => (
           <div key={c} className="bg-sidebar p-3">
-            <p className="text-xs tracking-[0.04em] text-muted">{c} - {tasks.filter((t) => t.col === i).length}</p>
+            <p className="label">{c} · {tasks.filter((t) => t.col === i).length}</p>
             <div className="mt-3 grid content-start gap-2">
               {tasks.filter((t) => t.col === i).map((t) => (
                 <motion.button key={t.id} layout layoutId={`task-${t.id}`} transition={SLIDE} type="button" onClick={() => move(t.id)} aria-label={`${t.title}, ${c}. Move to the next column`} className="cursor-pointer rounded-card bg-raised p-3 text-left">

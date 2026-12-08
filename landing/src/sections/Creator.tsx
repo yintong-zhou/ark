@@ -57,7 +57,7 @@ const field = (i: number) => ({
 function Row({ i, label, children }: { i: number; label: string; children: ReactNode }) {
   return (
     <motion.div {...field(i)} className="grid gap-1 border-t border-line py-3 sm:grid-cols-[110px_1fr] sm:gap-4">
-      <dt className="text-sm text-muted">{label}</dt>
+      <dt className="label">{label}</dt>
       <dd className="text-[15px] text-ink">{children}</dd>
     </motion.div>
   );
@@ -67,7 +67,7 @@ function AgentCard({ e }: { e: Example }) {
   return (
     <div>
       <div className="rounded-control bg-rail px-3 py-2 shadow-[inset_0_1px_2px_rgb(0_0_0/0.5)]">
-        <p className="text-xs text-muted">Draft with AI</p>
+        <p className="label">Draft with AI</p>
         <p className="mt-1 min-h-[3rem] text-[15px] leading-6 text-body sm:min-h-[1.5rem]">
           <Typed text={e.sentence} />
         </p>
@@ -89,7 +89,7 @@ function AgentCard({ e }: { e: Example }) {
           </span>
         </Row>
         <div className="grid gap-1 border-t border-line pt-3 sm:grid-cols-[110px_1fr] sm:gap-4">
-          <dt className="text-sm text-muted">System prompt</dt>
+          <dt className="label">System prompt</dt>
           <dd className="min-h-[7.5rem] font-mono text-[13px] leading-6 text-body"><Typed text={e.prompt} delay={2.1} cps={110} /></dd>
         </div>
       </dl>

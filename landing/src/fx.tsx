@@ -55,7 +55,7 @@ export function ScrollWords({ text, className = '' }: { text: string; className?
 export function ReadProgress() {
   const { scrollYProgress } = useScroll();
   const scaleX = useSpring(scrollYProgress, { stiffness: 140, damping: 30, mass: 0.4 });
-  return <motion.div aria-hidden style={{ scaleX }} className="fixed inset-x-0 top-0 z-30 h-0.5 origin-left bg-ink/70" />;
+  return <motion.div aria-hidden style={{ scaleX }} className="fixed inset-x-0 top-0 z-30 h-0.5 origin-left bg-accent" />;
 }
 
 /** A band that wipes open (clip-path) when it scrolls into view: the page's cut between scenes. */

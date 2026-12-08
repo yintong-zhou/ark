@@ -27,13 +27,13 @@ function Bar({ g, go }: { g: Gauge; go: boolean }) {
     <div>
       <div className="flex items-baseline justify-between text-sm">
         <span className="text-body">{g.label}</span>
-        <span className="text-muted">
+        <span className="font-mono text-xs text-muted">
           {g.reset && <span className="mr-3">{g.reset}</span>}
-          <motion.span className="font-heading text-base font-semibold text-ink">{text}</motion.span>
+          <motion.span className="font-mono text-[13px] text-ink">{text}</motion.span>
         </span>
       </div>
-      <div role="meter" aria-label={g.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={g.value} className="mt-2 h-2 overflow-hidden rounded-full bg-raised">
-        <motion.div className="h-full w-full rounded-full bg-body" style={{ originX: 0 }} initial={{ scaleX: 0 }} animate={{ scaleX: go ? g.value / 100 : 0 }} transition={SLOW} />
+      <div role="meter" aria-label={g.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={g.value} className="mt-2 h-1 overflow-hidden rounded-full bg-raised">
+        <motion.div className="h-full w-full rounded-full bg-accent" style={{ originX: 0 }} initial={{ scaleX: 0 }} animate={{ scaleX: go ? g.value / 100 : 0 }} transition={SLOW} />
       </div>
     </div>
   );

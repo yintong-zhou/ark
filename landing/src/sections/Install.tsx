@@ -34,7 +34,7 @@ export function Install() {
         </div>
         <div className="min-w-0 self-start rounded-frame bg-sidebar p-4 md:p-6">
           <div className="flex items-center justify-between">
-            <p className="text-sm text-muted">Build from source</p>
+            <p className="label">Build from source</p>
             <button
               type="button"
               onClick={copy}

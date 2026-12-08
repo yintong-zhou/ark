@@ -45,13 +45,13 @@ const ROLES: Partial<Record<Who, string>> = { maya: 'plans', wren: 'writes', aeg
 function TeamCard() {
   return (
     <div className="mt-2 max-w-[640px] rounded-card bg-raised p-4">
-      <p className="text-xs tracking-[0.04em] text-muted">Team</p>
+      <p className="label">Team</p>
       <ul className="mt-3 grid gap-3">
         {(['maya', 'wren', 'aegis'] as const).map((w) => (
           <li key={w} className="flex items-center gap-3">
             <Avatar face={WHO[w].face!} size={28} />
             <span className="text-[15px] text-ink">{WHO[w].name}</span>
-            <span className="ml-auto text-xs text-muted">{ROLES[w]}</span>
+            <span className="ml-auto font-mono text-[11px] text-muted">{ROLES[w]}</span>
           </li>
         ))}
       </ul>
@@ -73,7 +73,7 @@ function Message({ m, answered, onReply }: { m: Msg; answered: boolean; onReply:
         {waiting && (
           <motion.span
             aria-hidden
-            className="absolute left-0 top-0 bottom-0 w-0.5 origin-top rounded-full bg-accent"
+            className="absolute left-0 top-0 bottom-0 w-0.5 origin-top rounded-full bg-warning"
             initial={{ scaleY: 0 }}
             animate={{ scaleY: 1 }}
             exit={{ opacity: 0 }}
@@ -83,15 +83,15 @@ function Message({ m, answered, onReply }: { m: Msg; answered: boolean; onReply:
       {w.face ? (
         <Avatar face={w.face} />
       ) : (
-        <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-body font-heading font-semibold text-rail">
+        <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-control border border-line bg-raised font-mono text-[11px] font-medium text-ink">
           Y
         </span>
       )}
       <div className="min-w-0 flex-1">
         <p className="flex flex-wrap items-baseline gap-x-2">
           <span className="font-heading text-[15px] font-semibold text-ink">{w.name}</span>
-          {w.model && <span className="rounded-full bg-raised px-2 text-xs leading-5 text-muted">{w.model}</span>}
-          <span className="text-xs text-muted">{m.time}</span>
+          {w.model && <span className="rounded-full border border-line px-2 font-mono text-[10.5px] leading-5 text-muted">{w.model}</span>}
+          <span className="font-mono text-[11px] text-muted">{m.time}</span>
         </p>
         <p className="mt-0.5 max-w-[640px] text-[15px] leading-6 text-body">{m.body}</p>
         {m.team && <TeamCard />}
@@ -115,7 +115,7 @@ function Message({ m, answered, onReply }: { m: Msg; answered: boolean; onReply:
 }
 
 function Dot({ state }: { state: 'speaking' | 'waiting' | 'idle' }) {
-  const color = state === 'speaking' ? 'bg-ink' : state === 'waiting' ? 'bg-accent' : 'bg-body/40';
+  const color = state === 'speaking' ? 'bg-accent' : state === 'waiting' ? 'bg-warning' : 'bg-body/40';
   return (
     <motion.span
       aria-hidden
@@ -181,7 +181,7 @@ export function ThreadDemo() {
 
       {/* Threads */}
       <div className="hidden flex-col gap-1 border-r border-line bg-sidebar p-3 md:flex">
-        <p className="px-2 pb-1 pt-2 text-xs tracking-[0.04em] text-muted">Projects</p>
+        <p className="px-2 pb-1 pt-2 label">Projects</p>
         <p className="px-2 pb-2 font-heading text-[15px] font-semibold text-ink">marketing</p>
         {[
           ['autumn-newsletter', true],
@@ -239,14 +239,14 @@ export function ThreadDemo() {
           <span className="text-muted">Files</span>
           <span className="text-muted">Git</span>
         </div>
-        <p className="px-4 pb-2 pt-4 text-xs tracking-[0.04em] text-muted">Team - {TEAM.length}</p>
+        <p className="px-4 pb-2 pt-4 label">Team · {TEAM.length}</p>
         <ul className="grid gap-1 px-2">
           {TEAM.map((w) => (
             <li key={w} className="flex h-12 items-center gap-3 rounded-control px-2">
               <Avatar face={WHO[w].face!} size={32} />
               <div className="min-w-0">
                 <p className="truncate text-sm text-ink">{WHO[w].name}</p>
-                <p className="truncate text-xs text-muted">{WHO[w].model ?? 'Built in'}</p>
+                <p className="truncate font-mono text-[10.5px] text-muted">{WHO[w].model ?? 'Built in'}</p>
               </div>
               <span className="ml-auto">
                 <Dot state={presence(w)} />

@@ -18,7 +18,9 @@ output directory `dist`. No `vercel.json` is needed.
 
 ## Notes
 
-- Colors, fonts, radii and spacing come from `../brand-guidelines.md` (tokens in `src/index.css`). Fonts are bundled
+- Colors, fonts, radii and spacing follow the Carbon mono theme of `../brand-guidelines.md` (tokens in `src/index.css`): Signal
+  `#C8F542` only for what is live, done or actionable, Warning for what waits on the user, machine data and section labels
+  in JetBrains Mono (the `label` utility). Space Grotesk, Inter and JetBrains Mono are bundled
   with `@fontsource`, so the page loads nothing from a CDN.
 - Motion uses the `motion` package with the app's own easing and durations (`src/motion.tsx`). The headline lines rise out of masks on load
   and the hero thread plays once. The rest is driven by scroll (`src/fx.tsx`): words that light up as they are read, the pinned "how it works"
