@@ -20,6 +20,6 @@ export function SlimeImage({ src, phase }: { src: string; phase: string }) {
       document.removeEventListener('visibilitychange', update);
     };
   }, []);
-  const offset = [...phase].reduce((sum, character) => sum + character.charCodeAt(0), 0) % 40;
+  const offset = [...phase].reduce((sum, character) => sum + character.charCodeAt(0), 0) % 28;
   return <img ref={ref} src={src} alt="" className="slime-avatar h-full w-full object-contain" style={{ animationDelay: `-${offset / 10}s` }} />;
 }

@@ -120,7 +120,7 @@ export function TaskBoard({ thread, agents }: { thread: Thread; agents: AgentDef
                     <p className="whitespace-pre-wrap break-words text-secondary">{task.title}</p>
                     <p className="mt-1 text-meta text-muted">{task.agent ? name(task.agent) : 'Unassigned'}</p>
                     {task.note && <p className="mt-[4px] whitespace-pre-wrap break-words text-meta text-secondary">{task.note}</p>}
-                    <p className="my-1 text-meta text-muted">{[taskTiming(task, now), task.by && `by ${task.by === 'user' ? 'you' : name(task.by)}`].filter(Boolean).join(' - ')}</p>
+                    <p className="my-1 text-meta text-muted">{[taskTiming(task, now), task.by && `by ${task.by === 'user' ? 'you' : task.by === 'ark' ? 'Ark' : name(task.by)}`].filter(Boolean).join(' - ')}</p>
                     </div>
                     <Select label={`Status of ${task.title}`} value={task.status} disabled={busy || editing?.id === task.id} onChange={(v) => void move(task, v as TaskStatus)} className="mb-1 w-full" options={Object.entries(TASK_LABELS).map(([value, label]) => ({ value, label }))} />
                     <div className="flex flex-wrap gap-1">

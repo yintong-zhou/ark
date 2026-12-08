@@ -13,7 +13,7 @@ import {
   BUILD_TURN_MS, MANAGER,
   type BoardOp, type Build, type Control, type Level, type NewMessage, type Reaction, type ReviewKind, type Thread, type ThreadMessage, type ThreadUpdate,
 } from '@shared/thread';
-import { applyBoard, canEditBoard, stamp, TASK_MAX, taskBoardText, taskInput } from '@shared/tasks';
+import { applyBoard, canEditBoard, stamp, syncPhaseCards, TASK_MAX, taskBoardText, taskInput } from '@shared/tasks';
 import { atLevel, chooseThreadEngine, claudeLimited } from '@shared/agent-problems';
 import { ENGINE_LABEL, LimitError, fullestWindow, resumePrompt, validChoice, windowLabel } from '@shared/limit';
 import { buildProblem, checkProposal, checkRoles, missingReviews, reviewer, rolesLine } from '@shared/roles';
@@ -510,6 +510,8 @@ export class Conductor {
     // A turn works on its own copy; user edits and pending approvals live only on disk.
     const disk = this.deps.store.get(t.id);
     const next: Thread = { ...t, ...(disk?.tags && { tags: disk.tags }), permissionMode: disk?.permissionMode, projectCode: disk?.projectCode, waived: disk?.waived, tasks: disk?.tasks, approvals: disk?.approvals };
+    // Every build transition passes here: the phase cards follow it.
+    if (next.phase === 'build' && next.build) next.tasks = syncPhaseCards(next.tasks ?? [], next.build, { now: Date.now(), newId: randomUUID });
     this.deps.store.save(next);
     this.emit(next, added);
   }
@@ -793,7 +795,12 @@ export class Conductor {
       t = { ...t, assignments: { ...t.assignments, [agent]: { engine: started.engine, model: started.model } } };
       const changed = !previous || previous.engine !== started.engine || previous.model !== started.model;
       const sessionNotes = changed ? [store.append(id, { kind: 'note', text: `${names[agent] ?? agent} runs on ${started.engine === 'codex' ? 'Codex' : 'Claude Code'} (${started.model}).` })] : [];
-      for (const warning of started.skillWarnings ?? []) sessionNotes.push(store.append(id, { kind: 'note', text: `${names[agent] ?? agent}: ${warning}` }));
+      // Once per thread: every fresh session (each review is one) repeats its warnings, and agents read every note.
+      const said = new Set(store.messages(id).flatMap((m) => (m.kind === 'note' ? [m.text] : [])));
+      for (const warning of started.skillWarnings ?? []) {
+        const text = `${names[agent] ?? agent}: ${warning}`;
+        if (!said.has(text)) sessionNotes.push(store.append(id, { kind: 'note', text }));
+      }
       this.save(t, sessionNotes);
     }
 

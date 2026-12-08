@@ -1,5 +1,5 @@
 import { AGENT_ID_RE } from './agent-file';
-import { MANAGER, type BoardOp, type TaskInput, type TaskStatus, type Thread, type ThreadTask } from './thread';
+import { MANAGER, type BoardOp, type Build, type PhaseStep, type TaskInput, type TaskStatus, type Thread, type ThreadTask } from './thread';
 
 export const TASK_LABELS = { todo: 'To do', doing: 'In progress', blocked: 'Blocked', done: 'Done' } as const;
 export const TASK_MAX = 100;
@@ -61,7 +61,34 @@ export function stamp(prev: ThreadTask | undefined, next: TaskInput, id: string,
     createdAt: prev?.createdAt ?? now,
     ...(startedAt !== undefined && { startedAt }),
     ...(doneAt !== undefined && { doneAt }),
+    ...(prev?.phase && { phase: prev.phase }),
   };
+}
+
+const PHASE_NOTE: Record<PhaseStep, string> = { develop: 'Building', review: 'In code review', security: 'In security review', blocked: 'Blocked: waiting for your reply', done: 'Built' };
+
+/**
+ * Keeps one card per phase of the running build in step with it, since nobody edits the board during a build. A card
+ * with the phase's title is adopted; otherwise Ark adds one (while the board has room). Cards change only when their
+ * status, note or builder does, so calling this on every save stamps nothing new.
+ */
+export function syncPhaseCards(tasks: ThreadTask[], b: Build, o: { now: number; newId: () => string }): ThreadTask[] {
+  const cycle = b.cycle ?? 1;
+  let next = tasks;
+  b.phases.forEach((p, i) => {
+    const key = `${cycle}:${i}`;
+    const title = `Phase ${i + 1}: ${p.title}`.slice(0, TITLE_MAX); // the plan, written by an agent, sets no length
+    const same = (t: ThreadTask) => !t.phase && [title, p.title].some((x) => x.toLowerCase() === t.title.trim().toLowerCase());
+    const prev = next.find((t) => t.phase === key) ?? next.find(same);
+    if (!prev && next.length >= TASK_MAX) return;
+    const status: TaskStatus = p.step === 'done' ? 'done' : p.step === 'blocked' ? 'blocked' : i === b.current ? 'doing' : 'todo';
+    const note = status === 'todo' ? prev?.note : p.rounds && p.step === 'develop' ? `Fixing findings, round ${p.rounds + 1}` : PHASE_NOTE[p.step];
+    const agent = p.builder ?? prev?.agent;
+    if (prev?.phase === key && prev.status === status && prev.note === note && prev.agent === agent) return;
+    const card = { ...stamp(prev, { title: prev?.title ?? title, status, ...(agent && { agent }), ...(note && { note }) }, prev?.id ?? o.newId(), 'ark', o.now), phase: key };
+    next = prev ? next.map((t) => (t.id === prev.id ? card : t)) : [...next, card];
+  });
+  return next;
 }
 
 export const shortId = (id: string) => id.slice(0, SHORT);
@@ -114,13 +141,13 @@ export function applyBoard(tasks: ThreadTask[], ops: BoardOp[], o: { by: string;
   return { tasks: next, applied, problems };
 }
 
-const EDIT = `You lead this board. You may change it by adding "board" to your ark block (beside your usual field, or alone): {"board":[{"add":"<title>","status":"todo|doing|blocked|done","agent":"<username>","note":"<one line>"},{"set":"<card id>","status":"done","note":"<where it stands>"}]}. Up to ${BOARD_OPS_MAX} edits; add or set only, never delete. Keep it true: move a card when the work moves, and say in "note" what is blocking it or what is left. The user and the other agents read this board to see progress.`;
+const EDIT = `You lead this board. You may change it by adding "board" to your ark block (beside your usual field, or alone): {"board":[{"add":"<title>","status":"todo|doing|blocked|done","agent":"<username>","note":"<one line>"},{"set":"<card id>","status":"done","note":"<where it stands>"}]}. Up to ${BOARD_OPS_MAX} edits; add or set only, never delete. Keep it true: move a card when the work moves, and say in "note" what is blocking it or what is left. Once the build starts Ark adds and moves one card per phase itself: do not add cards for the phases. Blocked is only for work that cannot go on; a manual check for the user is a To do card. The user and the other agents read this board to see progress.`;
 
 /** Included on every turn, including fresh build sessions and sessions resumed after a handoff. */
 export function taskBoardText(tasks: ThreadTask[], names: Record<string, string>, editor = false): string {
   const edit = editor ? `\n${EDIT}` : '';
   if (!tasks.length) return '[Ark] Current task board: no tasks. This replaces any earlier board.' + edit;
-  const who = (id: string) => (id === 'user' ? 'the user' : names[id] ?? id);
+  const who = (id: string) => (id === 'user' ? 'the user' : id === 'ark' ? 'Ark' : names[id] ?? id);
   return '[Ark] Current task board (replaces earlier boards; the user and the thread\'s lead keep it; assignment does not change turn order):\n' + tasks.map((t) =>
     `- ${JSON.stringify(t.title)} | ${TASK_LABELS[t.status]} | ${t.agent ? `${names[t.agent] ?? t.agent} (@${t.agent})` : 'Unassigned'} | id ${shortId(t.id)}` +
     (t.note ? ` | note: ${JSON.stringify(t.note)}` : '') +

@@ -22,8 +22,11 @@ export type ReviewKind = 'code' | 'security';
 export type Roles = { planner?: string; builders: string[]; codeReview?: string; securityReview?: string };
 export type TaskStatus = 'todo' | 'doing' | 'blocked' | 'done';
 export type TaskInput = { title: string; status: TaskStatus; agent?: string; note?: string };
-/** Times and `by` are stamped in main, never taken from the renderer or an agent; `by` is 'user' or an agent id. */
-export type ThreadTask = TaskInput & { id: string; createdAt?: number; startedAt?: number; doneAt?: number; by?: string };
+/**
+ * Times and `by` are stamped in main, never taken from the renderer or an agent; `by` is 'user', 'ark' or an agent id.
+ * `phase` ("<cycle>:<index>") marks the card Ark keeps in step with that build phase.
+ */
+export type ThreadTask = TaskInput & { id: string; createdAt?: number; startedAt?: number; doneAt?: number; by?: string; phase?: string };
 /** An edit the Head of Staff or the planner makes to the board: `set` is a card's short id. Agents cannot delete cards. */
 export type BoardOp =
   | { add: string; status?: TaskStatus; agent?: string; note?: string }

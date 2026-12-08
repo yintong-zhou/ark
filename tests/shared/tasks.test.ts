@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { applyBoard, boardOps, canEditBoard, stamp, taskBoardText, taskInput, taskTiming } from '../../src/shared/tasks';
+import { applyBoard, boardOps, canEditBoard, stamp, syncPhaseCards, taskBoardText, taskInput, taskTiming } from '../../src/shared/tasks';
 import { threadProgress } from '../../src/shared/progress';
 import type { BuildPhase, Thread, ThreadTask } from '../../src/shared/thread';
 
@@ -107,4 +107,22 @@ test('progress counts build phases while building, else board cards, else nothin
   expect(threadProgress(thread({ phase: 'build', build, tasks }))?.label).toContain('phases');
   expect(threadProgress(thread({ phase: 'done', build }))).toMatchObject({ pct: 100 });
   expect(threadProgress(thread({}))).toBeUndefined();
+});
+
+test('phase cards follow the build: adopted by title, moved by step, left alone when nothing changed', () => {
+  const phase = (title: string, step: BuildPhase['step'], extra: Partial<BuildPhase> = {}): BuildPhase => ({ title, text: '', step, rounds: 0, notes: 0, open: 0, builder: 'dev', ...extra });
+  let n = 0;
+  const o = { now: 5, newId: () => `new-${++n}` };
+  const own: ThreadTask = { id: 'mine', title: 'phase 1: picker', status: 'todo', note: 'from the head', by: 'head' };
+  const build = { worktree: 'w', branch: 'b', plan: 'p', current: 0, phases: [phase('Picker', 'review'), phase('Docs', 'develop')] };
+  const first = syncPhaseCards([own], build, o);
+  expect(first).toMatchObject([
+    { id: 'mine', title: 'phase 1: picker', status: 'doing', note: 'In code review', agent: 'dev', phase: '1:0', by: 'ark', startedAt: 5 },
+    { id: 'new-1', title: 'Phase 2: Docs', status: 'todo', phase: '1:1' },
+  ]);
+  expect(syncPhaseCards(first, build, { ...o, now: 9 })).toBe(first); // idempotent
+  const later = syncPhaseCards(first, { ...build, current: 1, phases: [phase('Picker', 'done'), phase('Docs', 'blocked')] }, { ...o, now: 9 });
+  expect(later.map((t) => [t.status, t.note])).toEqual([['done', 'Built'], ['blocked', 'Blocked: waiting for your reply']]);
+  expect(stamp(later[0], { title: 'renamed', status: 'done' }, 'mine', 'user', 10).phase).toBe('1:0'); // a user edit keeps the link
+  expect(syncPhaseCards([], { ...build, phases: [phase('x'.repeat(300), 'develop')] }, o)[0].title).toHaveLength(200);
 });

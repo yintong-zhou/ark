@@ -139,11 +139,13 @@ test('passes root Claude instructions and private skill paths explicitly in safe
   expect(t.claudeCalls[0].expectedFolders).toEqual([]);
 });
 
-test('refuses an agent whose skill is not installed', async () => {
+test('an agent whose skill is not installed runs without it and is told so', async () => {
   const t = setup({ agent: agent({ skills: ['x'] }) });
-  await expect(t.runner.start('tester', project)).rejects.toThrow('Skill not installed: x');
-  expect(existsSync(sessionsDir()) ? readdirSync(sessionsDir()) : []).toEqual([]); // nothing left behind
-  expect(t.claudeCalls).toHaveLength(0);
+  const started = await t.runner.start('tester', project);
+  expect(started.skillWarnings).toEqual(['runs without skills x (not installed).']);
+  const role = readFileSync(join(sessionsDir(), started.chatId, 'role.md'), 'utf8');
+  expect(role).toContain('These skills are not available in this session: x (not installed). Work without them');
+  expect(t.claudeCalls).toHaveLength(1);
 });
 
 test('a Claude agent under a folder with CLAUDE.md is refused before spawning', async () => {
@@ -488,7 +490,7 @@ test.each(['claude', 'codex'] as const)('reports unavailable technical styles an
   const instructions = engine === 'claude' ? readFileSync(join(sessionsDir(), started.chatId, 'role.md'), 'utf8') : String(t.codexCalls[0].instructions);
   expect(instructions).not.toContain('SECRET_SENTINEL');
   expect(instructions).toContain('Ponytail');
-  expect(started.skillWarnings).toEqual(expect.arrayContaining([expect.stringContaining('i-have-adhd')]));
+  expect(started.skillWarnings).toBeUndefined(); // i-have-adhd is optional: not installed, no note
   expect(engine === 'claude' ? t.claudeCalls[0].expectedFolders : t.codexCalls[0].expectedFolders).toEqual(engine === 'claude' ? [] : ['alpha']);
   const privateRoot = engine === 'claude' ? join(sessionsDir(), started.chatId, 'plugin', 'skills') : join(sessionsDir(), started.chatId, 'skills');
   expect(readdirSync(privateRoot)).toEqual(['alpha']);

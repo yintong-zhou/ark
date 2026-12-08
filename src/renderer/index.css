@@ -221,14 +221,14 @@
 
 /* Slimes gently squash and settle inside their avatar circles. */
 @keyframes slime-idle {
-  0%, 75%, 100% { transform: scale(1, 1); }
-  82% { transform: translateY(2%) scale(1.06, 0.94); }
-  90% { transform: translateY(-3%) scale(0.97, 1.04); }
-  96% { transform: scale(1.02, 0.98); }
+  0%, 58%, 100% { transform: scale(1, 1); }
+  70% { transform: translateY(2%) scale(1.06, 0.94); }
+  83% { transform: translateY(-3%) scale(0.97, 1.04); }
+  93% { transform: scale(1.02, 0.98); }
 }
 @media (prefers-reduced-motion: no-preference) {
   .slime-avatar {
-    animation: slime-idle 5s ease-in-out infinite;
+    animation: slime-idle 2.8s ease-in-out infinite;
     animation-play-state: paused;
     transform-origin: 50% 75%;
   }

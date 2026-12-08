@@ -75,11 +75,15 @@ export class AgentRunner {
     const dir = join(this.deps.tempDir, 'ark', 'sessions', chatId);
     const index = this.deps.skills();
     const style = threadStyleInstructions(agent, index);
-    const prompt = agent.prompt + style.instructions;
+    let prompt = agent.prompt + style.instructions;
+    const warnings = [...style.warnings];
     mkdirSync(dir, { recursive: true });
     try {
-      const missingCheck = (missing: string[]) => {
-        if (missing.length) throw new Error('Skill not installed: ' + missing.join(', '));
+      // A skill that cannot be loaded never stops the agent: it runs without it and is told so, once.
+      const skip = (skipped: string[]) => {
+        if (!skipped.length) return;
+        warnings.push(`runs without skills ${skipped.join(', ')}.`);
+        prompt += `\n\nThese skills are not available in this session: ${skipped.join(', ')}. Work without them; do not try to load, install or ask for them.`;
       };
       let session: EngineSession;
       let model: string;
@@ -95,7 +99,7 @@ export class AgentRunner {
         if (badImport) throw new Error(badImport);
         const pluginDir = join(dir, 'plugin');
         const built = buildSkillFolder('claude-plugin', pluginDir, agent.skills, index);
-        missingCheck(built.missing);
+        skip(built.skipped);
         const roleFile = join(dir, 'role.md');
         const rules = claudeProjectRules(projectDir);
         const skillSection = codexSkillsSection(join(pluginDir, 'skills'), built.folders);
@@ -121,7 +125,7 @@ export class AgentRunner {
         if (personal.length) throw new IsolationError(personal);
         const privateRoot = join(dir, 'skills');
         const built = buildSkillFolder('codex-root', privateRoot, agent.skills, index);
-        missingCheck(built.missing);
+        skip(built.skipped);
         const picked = plan.model ?? codexTierModel(plan.tier, await this.deps.codexModels(exe), this.deps.config().codex?.tiers);
         if (!picked) throw new Error(`No Codex model for tier ${plan.tier}`);
         model = picked;
@@ -145,7 +149,7 @@ export class AgentRunner {
       }
       this.live.set(chatId, { session, dir });
       session.onEvent((e) => this.listeners.forEach((cb) => cb(chatId, e)));
-      return { chatId, engine: plan.engine, model, ...(plan.rerouted && { rerouted: true as const }), ...(style.warnings.length && { skillWarnings: style.warnings }) };
+      return { chatId, engine: plan.engine, model, ...(plan.rerouted && { rerouted: true as const }), ...(warnings.length && { skillWarnings: warnings }) };
     } catch (e) {
       removeDir(dir); // a failed start leaves nothing behind
       throw e;

@@ -219,6 +219,12 @@ approval cards alone. Up to 100 tasks per thread, titles up to 200 characters, n
 changed and what it refused (an agent outside the team, an unknown card). Other agents read the board but cannot edit
 it, and no agent can delete a card. You can still edit everything yourself.
 
+**During a build Ark moves one card per phase.** Each phase gets a card (a card with the phase's title is reused): In
+progress with its step (building, code review, security review) while it runs, Blocked only when the phase is blocked,
+Done when it is built. A card in Blocked never stops the build by itself; only a blocked phase does. Manual checks (on a
+device, by hand) never block a phase either: builders and reviewers list them for you, and the build summary repeats
+them. An agent skill that is not installed is skipped: the agent runs without it and the thread says so once.
+
 **Progress bar.** Under the thread's title a bar shows how far the thread is: while a build runs it counts the plan's
 phases (Ark moves them), otherwise the board's done cards (one in progress counts as half). It is hidden when there is
 nothing to measure. There is no time estimate: Ark shows what is done, not a guess about what is left.

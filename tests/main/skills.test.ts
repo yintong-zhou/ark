@@ -95,7 +95,7 @@ test('claude-plugin layout writes plugin.json and copies only the requested skil
   );
   expect(existsSync(join(target, 'skills', 'writing-plans', 'SKILL.md'))).toBe(true);
   expect(existsSync(join(target, 'skills', 'caveman'))).toBe(false);
-  expect(r).toEqual({ missing: [], folders: ['writing-plans'] });
+  expect(r).toEqual({ skipped: [], folders: ['writing-plans'] });
 });
 
 test('codex-root layout copies under the target', () => {
@@ -106,7 +106,7 @@ test('codex-root layout copies under the target', () => {
 
 test('reports skills that are not installed', () => {
   const r = buildSkillFolder('codex-root', join(root, 'out-missing'), ['nope'], indexSkills(roots));
-  expect(r.missing).toEqual(['nope']);
+  expect(r.skipped).toEqual(['nope (not installed)']);
 });
 
 test('rejects two skills with the same folder', () => {
@@ -221,6 +221,7 @@ test('automatic styles refuse unsafe instructions and disabled model invocation'
   expect(threadStyleInstructions(def, [...index, { ...index[0], name: 'plugin:ponytail' }]).instructions).toContain('Ponytail - isolated adaptation');
   const plugins = [{ ...index[0], name: 'one:ponytail' }, { ...index[0], name: 'two:ponytail' }];
   expect(threadStyleInstructions(def, plugins).warnings.join(' ')).toContain('multiple installed skills');
+  expect(threadStyleInstructions(def, []).warnings).toEqual([]); // not installed: skipped without a note
 });
 
 
@@ -229,10 +230,13 @@ test.each([
   ['hooks', '---\nname: risky\nhooks: {PreToolUse: []}\n---\nbody'],
   ['personal path', '---\nname: risky\n---\nRead ~/.claude/private'],
   ['dynamic shell', '---\nname: risky\n---\n!`echo unsafe`'],
-])('rejects explicit skills with %s before copying', (_label, content) => {
+])('skips explicit skills with %s instead of copying them', (_label, content) => {
   const dir = join(root, 'unsafe', 'risky');
   skill(dir); writeFileSync(join(dir, 'SKILL.md'), content);
-  expect(() => buildSkillFolder('claude-plugin', join(root, 'unsafe-out'), ['risky'], [{ name: 'risky', folder: 'risky', dir, source: 'agents-user', description: '' }])).toThrow(/incompatible/);
+  const r = buildSkillFolder('claude-plugin', join(root, 'unsafe-out'), ['risky'], [{ name: 'risky', folder: 'risky', dir, source: 'agents-user', description: '' }]);
+  expect(r.skipped).toEqual([expect.stringMatching(/^risky \(incompatible/)]);
+  expect(r.folders).toEqual([]);
+  expect(existsSync(join(root, 'unsafe-out', 'skills', 'risky'))).toBe(false);
 });
 
 test('a user-selected Humanizer controls its own invocation instead of receiving an automatic adaptation', () => {

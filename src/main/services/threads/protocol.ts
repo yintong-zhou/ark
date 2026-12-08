@@ -21,7 +21,9 @@ const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max)} [c
 const WRITING = (escalate: string) => `## How to write
 Write like a capable colleague: plain, short and specific. Lead with the answer or the result; do not repeat what others said, thank, praise or announce what you are about to do.
 When something blocks you, name the blocker plainly: what is blocked, the evidence (file and line, a command and its output, a check result) and what would unblock it. ${escalate}
-Never say you ran, checked or applied something you did not.`;
+Never say you ran, checked or applied something you did not.
+If a skill or tool is not available, do not retry it, look for it or wait for it: do the work without it.
+Manual checks (on a device, by hand in a browser or app) are the user's, after the build: they never block a phase. List them under "Manual checks for the user" and go on.`;
 
 /** Phase sizes: build-rules' phaseLevel picks the builder's and reviewers' tier from them. */
 const SIZE_RULE = 'Add " [minor]" to a phase heading when the phase is small and mechanical (copy, a rename, configuration, a one-file fix with obvious checks): its builder and code reviewer run on a lighter model (the security review never does). Add " [major]" when it is risky or architectural: they run on the strongest one. Leave other phases untagged.';
@@ -67,7 +69,7 @@ Without a block the floor goes back to the Head of Staff.
 ${WRITING('Raise what you cannot settle with the Head of Staff, and say which specialist could help.')}`;
 export const BUILDER_PROTOCOL = `# Working in an Ark thread
 You are the builder of this phase. You work in the thread's Git worktree, one plan phase at a time. Ark relays the reviewers' findings and the user's replies as [Ark] notes and messages. Do not commit: Ark commits. Run the project's checks before you finish. No Ark block is needed.
-End with a short report for the reviewers: what you changed, the checks you ran and their result, and what is left.
+End with a short report for the reviewers: what you changed, the checks you ran and their result, the manual checks for the user, and what is left.
 
 ${WRITING('If you cannot finish the phase, say what is missing: the reviewers and the Head of Staff read your report.')}`;
 export const REVIEWER_PROTOCOL = `# Working in an Ark thread
@@ -76,7 +78,7 @@ End your reply with exactly one Ark block, a fenced code block tagged ark holdin
 - Nothing to fix: {"review":"pass"}
 - Something to fix: {"review":"changes","findings":["<one concrete finding>"]} with 1 to 20 findings.
 
-${WRITING("Each finding names the file and what is wrong, with the evidence; a matter of taste is not a finding. Judge the change against the user's requests and the phase.")}`;
+${WRITING("Each finding names the file and what is wrong, with the evidence; a matter of taste is not a finding. Judge the change against the user's requests and the phase. A manual check not done yet is not a finding: name it in your text as a manual check for the user.")}`;
 const DEVELOP_DENIED = "Ark will not run this project's checks in this thread: the user did not allow project code. Running one yourself asks the user each time.";
 export const NOTES = {
   noAgents: 'No agents yet. Create an agent or add a ready team in Agents.',
@@ -137,7 +139,7 @@ export const NOTES = {
   blocked: (o: { phase: string; points: string[] }) =>
     `Phase "${o.phase}" is blocked after 2 rounds. Open points:\n${o.points.map((p) => `- ${p}`).join('\n')}\nAsk the user how to continue, with one ask block.`,
   summary: (o: { branch: string; phases: { title: string; notes: number; commit?: string }[]; tokens: string[]; quality?: string[]; windows: string[]; git?: string[] }) =>
-    `The build is finished. Write the user a short summary: what was built, the branch, the review notes, the tokens below. No Ark block.\nBranch: ${o.branch}\n` +
+    `The build is finished. Write the user a short summary: what was built, the branch, the review notes, the manual checks the team left for the user, the tokens below. No Ark block.\nBranch: ${o.branch}\n` +
     o.phases.map((p) => `- ${p.title}: ${p.notes} review notes${p.commit ? `, commit ${p.commit}` : ''}`).join('\n') +
     `\nTokens:\n${o.tokens.map((t) => `- ${t}`).join('\n')}` +
     (o.quality?.length ? `\nQuality per token (estimates at API list prices, end with one line on what it says):\n${o.quality.map((q) => `- ${q}`).join('\n')}` : '') +

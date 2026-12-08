@@ -41,7 +41,8 @@ export function threadStyleInstructions(agent: AgentDef, index: SkillEntry[]): {
     // Unqualified names already carry indexSkills' source precedence; otherwise require one plugin match.
     const preferred = matches.find((entry) => entry.name.toLowerCase() === name);
     const selected = preferred ?? (matches.length === 1 ? matches[0] : undefined);
-    if (!selected) { warnings.push(`${name} unavailable: ${matches.length ? 'multiple installed skills have this name' : 'not installed'}.`); continue; }
+    // Optional: one that is not installed is skipped without a note, so no agent goes looking for it.
+    if (!selected) { if (matches.length) warnings.push(`${name} unavailable: multiple installed skills have this name.`); continue; }
     try {
       const file = join(selected.dir, 'SKILL.md');
       const stat = lstatSync(file);
@@ -199,34 +200,35 @@ export function personalSkills(roots: SkillRoots): SkillEntry[] {
 
 /**
  * Copies the named skills into `target`, the only skill folder an engine sees. Reads the source
- * skill dirs and writes under `target` only. `folders` are the copied folder names, `missing`
- * the names that are not installed.
+ * skill dirs and writes under `target` only. `folders` are the copied folder names, `skipped` the
+ * skills left out (not installed, or unfit for an isolated session) with the reason: the agent works without them.
  */
 export function buildSkillFolder(
   layout: 'claude-plugin' | 'codex-root',
   target: string,
   names: string[],
   index: SkillEntry[],
-): { missing: string[]; folders: string[] } {
-  const missing: string[] = [];
+): { skipped: string[]; folders: string[] } {
+  const skipped: string[] = [];
   const picked: SkillEntry[] = [];
   for (const n of names) {
     const s = index.find((e) => e.name === n);
-    if (s) picked.push(s);
-    else missing.push(n);
+    if (!s) { skipped.push(`${n} (not installed)`); continue; }
+    try {
+      checkSkillFolder(s.dir);
+      const content = readFileSync(join(s.dir, 'SKILL.md'), 'utf8');
+      const parsed = splitFrontmatter(content);
+      if ((content.startsWith('---') && !parsed) || parsed?.data.hooks || parsed?.data['allowed-tools'] || UNSAFE_SKILL_TEXT.test(content)) {
+        throw new Error('incompatible with isolated sessions: hooks, tool grants, personal paths or invalid frontmatter');
+      }
+      picked.push(s);
+    } catch (e) {
+      skipped.push(`${n} (${e instanceof Error ? e.message : 'cannot read skill'})`);
+    }
   }
   const folders = picked.map((s) => s.folder);
   const dup = folders.find((f, i) => folders.indexOf(f) !== i);
   if (dup) throw new Error(`Two skills named ${dup}`);
-
-  for (const s of picked) {
-    checkSkillFolder(s.dir);
-    const content = readFileSync(join(s.dir, 'SKILL.md'), 'utf8');
-    const parsed = splitFrontmatter(content);
-    if ((content.startsWith('---') && !parsed) || parsed?.data.hooks || parsed?.data['allowed-tools'] || UNSAFE_SKILL_TEXT.test(content)) {
-      throw new Error(`Skill incompatible with isolated sessions: ${s.name} (hooks, tool grants, personal paths or invalid frontmatter)`);
-    }
-  }
 
   const base = layout === 'claude-plugin' ? join(target, 'skills') : target;
   mkdirSync(base, { recursive: true });
@@ -238,5 +240,5 @@ export function buildSkillFolder(
     );
   }
   for (const s of picked) cpSync(s.dir, join(base, s.folder), { recursive: true, dereference: true }); // real copies, never links back into the user's folders
-  return { missing, folders };
+  return { skipped, folders };
 }

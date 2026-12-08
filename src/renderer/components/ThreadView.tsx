@@ -60,7 +60,8 @@ export function ThreadView({ thread, messages, agents, tags, onTag, onLink }: Pr
   const end = useRef<HTMLDivElement>(null);
   // a message written while the thread is open rises into place once; history, and a message seen again after a tab switch, stays still
   const [openedAt] = useState(Date.now);
-  const arrives = (m: ThreadMessage) => (m.at < openedAt || risen.has(`${thread.id}:${m.seq}`) ? { initial: false as const } : { initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 } });
+  // `animate` stays on every render: dropping it mid-fade (the next render marks the row as risen) froze it half transparent
+  const arrives = (m: ThreadMessage) => ({ initial: m.at < openedAt || risen.has(`${thread.id}:${m.seq}`) ? (false as const) : { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 } });
   useEffect(() => { messages.forEach((m) => risen.add(`${thread.id}:${m.seq}`)); }, [messages, thread.id]);
   // keep the latest message and the composer in view
   useEffect(() => {

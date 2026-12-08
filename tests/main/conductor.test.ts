@@ -906,6 +906,7 @@ test('a phase runs develop, checks, code review, security review, then the summa
   expect(notes(id)).toContain('Checks passed: typecheck, test.');
   expect(thread(id)).toMatchObject({ phase: 'done', status: 'idle' });
   expect(thread(id).build!.phases[0]).toMatchObject({ step: 'done', checks: ['typecheck', 'test'], commit: 'sssssssssss2' });
+  expect(thread(id).tasks).toMatchObject([{ title: 'Phase 1: Setup', status: 'done', note: 'Built', phase: '1:0', doneAt: expect.any(Number) }]);
 });
 
 test('a project without checks says so', async () => {
@@ -1893,10 +1894,11 @@ test('task edits and pending approvals survive each other during a developer tur
   runner.emit(devChat, { type: 'approval', id: 'r1', tool: 'Bash', detail: 'npm ci' });
   const card = store.messages(id).findLast((m) => m.kind === 'approval')!;
   c.saveTask(id, null, { title: 'Check layout', status: 'todo', agent: 'developer' });
-  const task = thread(id).tasks![0];
+  const [phaseCard, task] = thread(id).tasks!;
+  expect(phaseCard).toMatchObject({ title: 'Phase 1: Setup', status: 'doing', phase: '1:0', by: 'ark' }); // Ark keeps the phase's card
   expect(thread(id)).toMatchObject({ status: 'running', speaking: 'developer', approvals: [card.seq] });
   c.answer(id, card.seq, true);
-  expect(thread(id).tasks).toEqual([task]);
+  expect(thread(id).tasks).toEqual([phaseCard, task]);
   expect(runner.answers).toEqual([[devChat, 'r1', true]]);
 
   runner.emit(devChat, { type: 'approval', id: 'r2', tool: 'Bash', detail: 'npm test' });
@@ -1907,8 +1909,8 @@ test('task edits and pending approvals survive each other during a developer tur
   expect(runner.stopped).not.toContain(devChat);
   runner.reply('developer', 'Built.');
   await until(() => runner.turns.at(-1)?.agent === 'code-reviewer');
-  expect(thread(id)).toMatchObject({ tasks: [], approvals: [] });
-  expect(runner.turns.at(-1)?.text).toContain('Current task board: no tasks');
+  expect(thread(id)).toMatchObject({ tasks: [{ phase: '1:0', note: 'In code review' }], approvals: [] });
+  expect(runner.turns.at(-1)?.text).not.toContain('Check layout');
 });
 
 test('the Head moves and adds cards from its ark block; the user is told, and a non-editor is ignored', async () => {
@@ -2415,4 +2417,9 @@ test('reports thread skill warnings as visible notes', async () => {
   c.send(t.id, 'hello');
   await tick();
   expect(notes(t.id)).toContain('Head of Staff: i-have-adhd unavailable: not installed');
+  c.stopAll(); // the next turn starts a new session, which repeats the warning: the thread already says it
+  c.send(t.id, 'again');
+  await tick();
+  expect(runner.turns.filter((x) => x.agent === MANAGER)).toHaveLength(2);
+  expect(notes(t.id).filter((n) => n === 'Head of Staff: i-have-adhd unavailable: not installed')).toHaveLength(1);
 });
