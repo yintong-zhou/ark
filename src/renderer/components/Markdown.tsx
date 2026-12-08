@@ -20,9 +20,9 @@ function inlineOne(t: Token, leaf: Leaf, onLink?: (href: string) => void): React
     case 'strong': return <strong className="font-semibold text-secondary">{inline(t.tokens, leaf, onLink)}</strong>;
     case 'em': return <em>{inline(t.tokens, leaf, onLink)}</em>;
     case 'del': return <del>{inline(t.tokens, leaf, onLink)}</del>;
-    case 'codespan': return <code className="rounded-xs bg-raised px-[4px] font-mono text-[0.9em]">{unescape(t.text)}</code>;
+    case 'codespan': return <code className="whitespace-nowrap rounded-[5px] border border-border bg-raised px-[6px] py-px font-mono text-[12.5px] text-secondary">{unescape(t.text)}</code>;
     case 'br': return <br />;
-    case 'link': return onLink ? <button type="button" title={t.href} onClick={() => onLink(t.href)} className="text-accent underline underline-offset-2">{inline(t.tokens, (s) => s)}</button> : <span title={t.href} className="text-accent underline underline-offset-2">{inline(t.tokens, leaf, onLink)}</span>;
+    case 'link': return onLink ? <button type="button" title={t.href} onClick={() => onLink(t.href)} className="text-accent-ink underline underline-offset-2">{inline(t.tokens, (s) => s)}</button> : <span title={t.href} className="text-accent underline underline-offset-2">{inline(t.tokens, leaf, onLink)}</span>;
     case 'image': return <span title={t.href}>[{t.text}]</span>;
     case 'text':
     case 'escape':
@@ -44,7 +44,7 @@ function block(t: Token, leaf: Leaf, onLink?: (href: string) => void): ReactNode
       const H = `h${Math.min(t.depth + 2, 6)}` as 'h3';
       return <H className={`head mt-2 first:mt-0 ${HEADING[t.depth - 1] ?? ''}`}>{inline(t.tokens, leaf, onLink)}</H>;
     }
-    case 'paragraph': return <p className="my-1 first:mt-0 last:mb-0">{inline(t.tokens, leaf, onLink)}</p>;
+    case 'paragraph': return <p className="my-1 leading-[1.65] first:mt-0 last:mb-0">{inline(t.tokens, leaf, onLink)}</p>;
     case 'text': return <span>{'tokens' in t && t.tokens ? inline(t.tokens, leaf, onLink) : leaf(unescape(t.text))}</span>;
     case 'list': {
       const L = t.ordered ? 'ol' : 'ul';

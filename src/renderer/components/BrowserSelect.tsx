@@ -98,7 +98,7 @@ export function BrowserSelect({ projectId, view, thread }: { projectId: string; 
       {sel && <img src={sel.frame} alt="" draggable={false} className="size-full object-fill" />}
       {shown && (
         <div
-          className="pointer-events-none absolute border-2 border-dashed border-accent bg-accent/10"
+          className="pointer-events-none absolute border-2 border-dashed border-accent-ink bg-accent-ink/10"
           style={{ left: shown.x, top: shown.y, width: shown.width, height: shown.height }}
         />
       )}

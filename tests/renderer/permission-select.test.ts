@@ -6,25 +6,23 @@ import { PermissionSelect } from '../../src/renderer/components/PermissionSelect
 import { ThreadView } from '../../src/renderer/components/ThreadView';
 
 const thread = (status: string) =>
-  ({ id: 't1', title: 'T', status, phase: 'planning', team: [], approvals: [], permissionMode: 'auto' }) as unknown as Thread;
+  ({ id: 't1', title: 'T', status, phase: 'planning', team: ['dev'], approvals: [], permissionMode: 'auto' }) as unknown as Thread;
 const view = (status: string) =>
   renderToStaticMarkup(createElement(ThreadView, { thread: thread(status), messages: [], agents: [], tags: [], onLink: () => {}, onTag: () => {} }));
 
-test('the access selector sits in the composer row, beside attach and emoji, before the message field', () => {
+test('the access selector sits in the tool row under the message field, after attach and mention', () => {
   const html = view('idle');
   const surface = html.indexOf('composer-surface');
-  const attach = html.indexOf('aria-label="Attach files or images"');
-  const emoji = html.indexOf('aria-label="Add an emoji"');
-  const select = html.indexOf('aria-label="Permissions: Approve for me"');
   const field = html.indexOf('aria-label="Message the thread"');
+  const attach = html.indexOf('aria-label="Attach files or images"');
+  const mention = html.indexOf('aria-label="Mention an agent"');
+  const select = html.indexOf('aria-label="Permissions: Approve for me"');
   expect(surface).toBeGreaterThan(-1);
-  expect([surface, attach, emoji, select, field].every((at, i, all) => i === 0 || at > all[i - 1])).toBe(true);
+  // the box is the field: the input on its own row, then the tools
+  expect([surface, field, attach, mention, select].every((at, i, all) => i === 0 || at > all[i - 1])).toBe(true);
   // a line icon, not a text glyph
-  expect(html.slice(select, field)).toContain('<svg');
+  expect(html.slice(select).split('</button>')[0]).toContain('<svg');
   expect(html).not.toContain('▾');
-  // a narrow composer moves the text to its own line instead of squeezing it between the tools
-  expect(html).toContain('@max-sm:flex-wrap');
-  expect(html.slice(field)).toMatch(/^[^>]*@max-sm:order-first @max-sm:basis-full/);
 });
 
 test('while the team runs, the pause note travels with the selector instead of a row over the conversation', () => {

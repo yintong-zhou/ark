@@ -208,7 +208,7 @@ export function GitView({ root, projectId, thread, busyThread, onOpenFile, onOpe
         }}
         className={`${FIELD} max-h-[150px] min-h-[72px] w-full resize-none field-sizing-content px-1 disabled:opacity-60`}
       />
-      <div className={`flex h-4 w-full shrink-0 overflow-hidden rounded-sm border border-raised ${!stageFirst && canCommit ? 'bg-accent text-primary' : 'bg-raised text-secondary'}`}>
+      <div className={`flex h-4 w-full shrink-0 overflow-hidden rounded-sm border border-raised ${!stageFirst && canCommit ? 'bg-accent text-on-accent' : 'bg-raised text-secondary'}`}>
         <button
           onClick={stageFirst ? stageChanges : commit}
           disabled={stageFirst ? !canStage : !canCommit}

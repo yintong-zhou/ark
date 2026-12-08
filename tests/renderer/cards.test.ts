@@ -23,7 +23,9 @@ test('the plan card shows each phase size before the build starts', () => {
 test('the phase card names the builder and marks a review that will not run', () => {
   const phase = { title: 'API', text: '', step: 'develop' as const, rounds: 0, notes: 0, open: 0 };
   const html = renderToStaticMarkup(createElement(PhaseCard, { phase, index: 0, total: 1, builder: 'Forge', reviews: { code: true, security: false } }));
-  expect(html).toContain('development - Forge');
-  expect(html).toContain('security - skipped');
-  expect(html).not.toContain('review - skipped');
+  // the pipeline reads as columns: a label over its value
+  const column = (label: string) => new RegExp(`${label}<\\/span><span[^>]*>([^<]*)<`).exec(html)?.[1];
+  expect(column('development')).toBe('Forge');
+  expect(column('security')).toBe('Skipped');
+  expect(column('review')).not.toBe('Skipped');
 });

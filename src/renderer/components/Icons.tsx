@@ -46,10 +46,10 @@ export const ChevronIcon = () => <Icon icon={ChevronDown} size={12} />;
 export const SortIcon = () => <Icon icon={ArrowDownUp} size={12} />;
 export { ArrowUp, ArrowDown };
 
-import { CircleQuestionMark, Users, Ban, Check, ClipboardList, Play, Layers, Lock, Bell, TriangleAlert, Info, Tag, Folder, Lightbulb } from 'lucide-react';
+import { CircleQuestionMark, Users, Ban, Check, ClipboardList, Play, Layers, Lock, Bell, TriangleAlert, Info, Tag, Folder, Lightbulb, ThumbsUp, ThumbsDown, AtSign } from 'lucide-react';
 import type { Phase } from '@shared/thread';
 
-const ICONS = { question: CircleQuestionMark, team: Users, blocked: Ban, check: Check, plan: ClipboardList, start: Play, phase: Layers, lock: Lock, working: Clock, waiting: Bell, warning: TriangleAlert, info: Info, tag: Tag, folder: Folder, idea: Lightbulb, doc: File };
+const ICONS = { question: CircleQuestionMark, team: Users, blocked: Ban, check: Check, plan: ClipboardList, start: Play, phase: Layers, lock: Lock, working: Clock, waiting: Bell, warning: TriangleAlert, info: Info, tag: Tag, folder: Folder, idea: Lightbulb, doc: File, good: ThumbsUp, bad: ThumbsDown, mention: AtSign };
 export type StateKind = keyof typeof ICONS;
 export const StateIcon = ({ kind, className = 'size-2' }: { kind: StateKind; className?: string }) => <Icon icon={ICONS[kind]} className={`shrink-0 ${className}`} />;
 export const PHASE_ICON: Record<Phase, StateKind> = { team: 'team', planning: 'plan', build: 'phase', done: 'check' };

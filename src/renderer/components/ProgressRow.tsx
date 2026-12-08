@@ -30,14 +30,14 @@ export function ProgressRow({ thread, agents, activity, now }: { thread: Thread;
   const task = taskLine(thread, speaker);
   const label = activityLabel(mine?.action ?? 'thinking', (thread.approvals?.length ?? 0) > 0);
   return (
-    <div className="flex max-w-[960px] items-center gap-1.5 px-2 pb-1 pt-2 lg:gap-2 lg:px-3">
-      <div className="w-5 shrink-0"><AgentAvatar agent={agent} name={name} /></div>
+    <div className="flex items-center gap-[14px] pt-[26px]">
+      <div className="w-4 shrink-0"><AgentAvatar agent={agent} name={name} live /></div>
       <div className="flex min-w-0 flex-col">
         <span className="flex items-center gap-1">
-          <span className="head truncate">{name}</span>
-          <span aria-hidden className="size-1 shrink-0 rounded-full bg-secondary breathe" />
+          <span className="truncate font-semibold text-secondary">{name}</span>
+          <span aria-hidden className="size-[7px] shrink-0 rounded-full bg-accent-ink breathe" />
         </span>
-        <span className="truncate text-meta text-muted">{[label, task, elapsed(at - (mine?.since ?? at))].filter(Boolean).join(' - ')}</span>
+        <span className="mono truncate text-muted">{[label, task, elapsed(at - (mine?.since ?? at))].filter(Boolean).join(' - ')}</span>
       </div>
     </div>
   );

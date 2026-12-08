@@ -16,7 +16,7 @@ import { BUTTON_INSET, CTA } from './ui';
  */
 function Card({ children }: { children: ReactNode }) {
   return (
-    <div className="surface-card relative ml-2 mt-1.5 max-w-[640px] rounded-md bg-raised p-2 before:absolute before:-left-2 before:-top-1.5 before:h-[39px] before:w-2 before:rounded-bl-sm before:border-b before:border-l before:border-neutral-light/20">
+    <div className="surface-card relative ml-2 mt-1.5 max-w-[640px] rounded-lg bg-surface p-2 before:absolute before:-left-2 before:-top-1.5 before:h-[39px] before:w-2 before:rounded-bl-sm before:border-b before:border-l before:border-border-strong">
       {children}
     </div>
   );
@@ -60,7 +60,7 @@ function TeamCard({ control, name, agents, active, pending, approve }: {
             <AgentAvatar agent={agents.find((a) => a.id === p.agent)} name={name(p.agent)} size={24} inset />
             <div className="flex min-w-0 flex-col">
               <span className="head leading-[24px]">{name(p.agent)}</span>
-              <span className="flex flex-wrap gap-[4px]">{roleLabels(control.roles, p.agent).map((role) => <span key={role} className="rounded-full bg-primary px-1 text-meta text-muted">{role}</span>)}</span>
+              <span className="flex flex-wrap gap-[4px]">{roleLabels(control.roles, p.agent).map((role) => <span key={role} className="rounded-full border border-border px-1 text-meta text-muted">{role}</span>)}</span>
               <span className="text-muted">{p.reason}</span>
             </div>
           </li>
@@ -118,29 +118,40 @@ const ORDER: PhaseStep[] = ['develop', 'review', 'security', 'done'];
 export function PhaseCard({ phase, index, total, builder, reviews }: { phase: BuildPhase; index: number; total: number; builder?: string; reviews: { code: boolean | undefined; security: boolean | undefined } }) {
   // a blocked phase stopped in the step it was sent back from; show it as the current development one
   const at = phase.step === 'blocked' ? 0 : ORDER.indexOf(phase.step);
-  const mark = (i: number) => (i < at || phase.step === 'done' ? '✓' : i === at ? '…' : '·');
-  const checks = phase.checks === undefined ? '' : phase.checks.length === 0 ? 'no checks' : `checks: ${phase.checks.join(', ')}`;
-  const lines = [
-    [`development${builder ? ` - ${builder}` : ''}`, mark(0)],
-    [reviews.code === undefined ? 'review - unknown' : reviews.code ? `review (${phase.notes} notes)` : 'review - skipped', reviews.code ? mark(1) : '·'],
-    [reviews.security === undefined ? 'security - unknown' : reviews.security ? 'security' : 'security - skipped', reviews.security ? mark(2) : '·'],
-    [checks || 'checks', phase.checks !== undefined ? '✓' : at === 0 ? '…' : '·'],
+  const finished = phase.step === 'done';
+  const state = (i: number) => (i < at || finished ? 'done' : i === at ? 'running' : 'pending') as 'done' | 'running' | 'pending';
+  const checks = phase.checks === undefined ? undefined : phase.checks.length === 0 ? 'None' : phase.checks.join(', ');
+  const step = (i: number, ran: boolean | undefined, ok: string, running: string) => (ran === undefined ? 'Unknown' : !ran ? 'Skipped' : state(i) === 'done' ? ok : state(i) === 'running' ? running : 'Waiting');
+  // the pipeline: Development, Review, Security, Checks, as equal columns split by hairlines
+  const columns: { label: string; value: string; state: 'done' | 'running' | 'pending' }[] = [
+    { label: 'development', value: builder ?? 'Builder', state: state(0) },
+    { label: 'review', value: step(1, reviews.code, `${phase.notes} note${phase.notes === 1 ? '' : 's'}`, 'In review'), state: reviews.code ? state(1) : 'pending' },
+    { label: 'security', value: step(2, reviews.security, 'Passed', 'In review'), state: reviews.security ? state(2) : 'pending' },
+    { label: 'checks', value: checks ?? (at === 0 ? 'Running' : 'Waiting'), state: checks !== undefined ? 'done' : at === 0 && !finished ? 'running' : 'pending' },
   ];
   return (
-    <Card>
-      <div className="flex items-baseline justify-between gap-2">
-        <p className="head flex items-center gap-1 leading-[22px]"><StateIcon kind="phase" className="size-2 text-muted" />Phase {index + 1}/{total} · {phase.title}</p>
-        <span className="text-meta text-muted">{STATE[phase.step]}</span>
+    <div className="surface-card overflow-hidden rounded-lg bg-surface">
+      <div className="flex items-center gap-[12px] border-b border-divider px-2 py-[14px]">
+        <span className="shrink-0 font-mono text-[11px] text-accent-ink">{String(index + 1).padStart(2, '0')}/{String(total).padStart(2, '0')}</span>
+        <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium text-secondary">{phase.title}</span>
+        <span className="inline-flex shrink-0 items-center gap-[7px] font-mono text-[10.5px] uppercase text-text-2">
+          {phase.step === 'develop' || phase.step === 'review' || phase.step === 'security' ? <span aria-hidden className="size-[6px] rounded-full bg-accent-ink breathe" /> : null}
+          {STATE[phase.step]}
+        </span>
       </div>
-      <ul className="mt-1 text-secondary">
-        {lines.map(([label, m]) => (
-          <li key={label} className="flex gap-1 leading-[22px]">
-            <span aria-hidden className="w-2 text-center text-muted">{m}</span>
-            {label}
+      {/* the pipeline: equal columns split by hairlines; the running step gets a faint Signal tint */}
+      <ul className="grid grid-cols-2 sm:grid-cols-4">
+        {columns.map((c, i) => (
+          <li key={c.label} className={`flex min-w-0 flex-col gap-[6px] border-divider px-2 py-[12px] ${i < 3 ? 'sm:border-r' : ''} ${i % 2 === 0 ? 'max-sm:border-r' : ''} ${i < 2 ? 'max-sm:border-b' : ''} ${c.state === 'running' ? 'bg-accent/[0.07]' : ''}`}>
+            <span className={`flex items-center gap-[4px] font-mono text-[10px] uppercase tracking-[0.1em] ${c.state === 'running' ? 'text-accent-ink' : 'text-muted'}`}>
+              {c.state === 'done' && <StateIcon kind="check" className="size-[12px] text-accent-ink" />}
+              {c.label}
+            </span>
+            <span className={`truncate text-[12.5px] ${c.state === 'running' ? 'text-secondary' : 'text-text-2'}`}>{c.value}</span>
           </li>
         ))}
       </ul>
-    </Card>
+    </div>
   );
 }
 
@@ -205,7 +216,7 @@ export function LimitCard({ m, name, pending, busy, onContinue, onWait, onOpen }
           </div>
           {!m.engines.includes('codex') && <p className="mt-1 text-meta text-muted">A builder moves to Codex only in Full access: Codex cannot ask before it runs a command.</p>}
           <label className="mt-1.5 flex flex-col gap-0.5"><span className="text-meta text-muted">Prompt to continue with</span>
-            <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={4} className="control-inset min-w-0 resize-y rounded-sm border border-neutral-light/15 bg-primary px-1.5 py-1 text-body text-neutral-light" />
+            <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={4} className="control-inset min-w-0 resize-y rounded-sm border border-border bg-primary px-1.5 py-1 text-body text-neutral-light" />
           </label>
           <p className="mt-1 flex items-center gap-1 text-meta text-muted"><StateIcon kind="doc" className="size-2" /><span className="min-w-0 truncate" title={m.file}>Context: {m.file}</span>
             <button onClick={onOpen} className={`${BUTTON_INSET} ml-auto`}>Open</button>

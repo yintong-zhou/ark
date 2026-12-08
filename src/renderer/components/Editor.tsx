@@ -5,7 +5,7 @@ import { close, keep, reload, remember, save, type Doc } from '../editor/tabs-st
 import { BUTTON } from './ui';
 
 /** The editor font, shared with the diff tab. */
-export const FONT = { fontFamily: "'Cascadia Mono', Consolas, monospace", fontSize: 13 };
+export const FONT = { fontFamily: "'JetBrains Mono', ui-monospace, Consolas, monospace", fontSize: 13 };
 
 /** What shows instead of a file Monaco won't open; the diff tab uses the same copy. */
 export const placeholderText = (p: NonNullable<Doc['placeholder']>): string =>

@@ -52,12 +52,12 @@ function createWindow(userData: string): BrowserWindow {
     ...(saved ? { x: saved.x, y: saved.y, width: saved.width, height: saved.height } : {}),
     minWidth: 960,
     minHeight: 600,
-    backgroundColor: '#0E1013',
+    backgroundColor: '#0A0B0D',
     show: false,
     autoHideMenuBar: true,
     // The app draws its own 32px title bar in Primary; Windows paints only the window buttons over it.
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#0E1013', symbolColor: '#DEE1E6', height: 32 },
+    titleBarOverlay: { color: '#070809', symbolColor: '#C9CDD3', height: 32 },
     // Packaged builds take the icon from the exe (electron-builder.yml); dev needs it here.
     ...(app.isPackaged ? {} : { icon: join(app.getAppPath(), 'resources', 'icon.ico') }),
     webPreferences: {

@@ -9,16 +9,16 @@ import { Sent, toUploads } from './Attachments';
 import { AgentAvatar, Avatar } from './Avatar';
 import { ApprovalCard, Cards, LimitCard, PhaseCard, PlanCard } from './Cards';
 import { Composer } from './Composer';
-import { shortModel } from './glyphs';
+import { nameParts, shortModel } from './glyphs';
 import { ModelMark } from './Logos';
 import { Markdown } from './Markdown';
-import { PauseIcon, TasksIcon, ThreadIcon, StateIcon } from './Icons';
-import { PaneHeader } from './Page';
+import { PauseIcon, TasksIcon, ThreadIcon, StateIcon, Disclosure } from './Icons';
+import { StatusChip } from './Page';
 import { ProgressRow } from './ProgressRow';
 import { threadProgress } from '@shared/progress';
-import { Bar } from './Bar';
+import { Segments } from './Bar';
 import { TaskBoard } from './TaskBoard';
-import { BUTTON, ICON_BUTTON } from './ui';
+import { ICON_BUTTON } from './ui';
 import { modeOf } from '@shared/permissions';
 import { PermissionSelect } from './PermissionSelect';
 import { ThreadGit } from './ThreadGit';
@@ -106,48 +106,60 @@ export function ThreadView({ thread, messages, agents, tags, onTag, onLink }: Pr
         ? 'Something went wrong. Send a message to continue'
         : AT_REST[thread.phase];
 
+  const tone = thread.status === 'error' || thread.waitingOn ? 'warn' : thread.speaking ? 'live' : 'idle';
+  const chip = board ? 'Tasks' : thread.status === 'error' ? `${PHASE[thread.phase]} interrupted` : thread.waitingOn ? 'Your turn' : thread.speaking ? `${PHASE[thread.phase]} running` : PHASE[thread.phase];
+
   // Only these kinds are drawn, so a kind added later stays hidden until it gets a card. A reaction sits under its
   // message and a decision shows on its approval card.
   const shown = messages.filter((m) => m.kind === 'user' || m.kind === 'agent' || m.kind === 'note' || m.kind === 'phase' || m.kind === 'approval' || m.kind === 'limit');
-  const rows = shown.map((m, i) => ({ m, first: startsGroup(shown[i - 1], m) }));
+  // system notices are not messages: they are grouped in one log under the feed
+  const rows = shown.map((m, i) => ({ m, first: startsGroup(shown[i - 1], m) })).filter(({ m }) => m.kind !== 'note');
+  const notes = shown.filter((m): m is Extract<ThreadMessage, { kind: 'note' }> => m.kind === 'note');
 
   return (
     <>
-      <PaneHeader title={thread.title} meta={board ? ['Task board'] : [PHASE[thread.phase], status]} actions={
-        <button className={BUTTON} aria-label={board ? 'Conversation' : `Tasks (${thread.tasks?.length ?? 0})`} title={board ? 'Conversation' : 'Task board'} aria-pressed={board} onClick={() => setBoard(!board)}>
-          {board ? <ThreadIcon /> : <TasksIcon />}
-          {!board && <span className="text-meta">{thread.tasks?.length ?? 0}</span>}
-        </button>
-      } />
-      {progress && (
-        <div className="flex items-center gap-1.5 px-2 py-1 lg:px-3">
-          <div className="min-w-0 flex-1"><Bar full pct={progress.pct} label={`Thread progress: ${progress.label}`} /></div>
-          <span className="shrink-0 text-meta text-muted">{progress.label} - {progress.pct}%</span>
+      {/* The header: the title, then a status chip and one line on where the thread stands, then the progress by phase. */}
+      <header className="drag flex shrink-0 flex-col gap-[14px] border-b border-divider px-2 pb-2 pt-[18px] lg:px-[32px]">
+        <div className="flex items-start gap-2">
+          <div className="flex min-w-0 flex-1 flex-col gap-[6px]">
+            <h1 className="text-title [text-wrap:pretty]">{thread.title}</h1>
+            <div className="flex flex-wrap items-center gap-1 text-[12.5px]">
+              <StatusChip tone={tone}>{chip}</StatusChip>
+              {!board && <span className="text-text-2">{status}</span>}
+            </div>
+          </div>
+          <div className="no-drag flex shrink-0 items-center gap-[6px]">
+            <button className="control-key inline-flex h-[34px] items-center gap-1 rounded-sm bg-surface px-1.5 text-[12.5px] text-secondary hover:border-border-strong [&_svg]:size-[14px]" aria-label={board ? 'Conversation' : `Tasks (${thread.tasks?.length ?? 0})`} title={board ? 'Conversation' : 'Task board'} aria-pressed={board} onClick={() => setBoard(!board)}>
+              {board ? <ThreadIcon /> : <TasksIcon />}
+              {board ? 'Conversation' : <>Tasks <span className="font-mono text-text-2">{thread.tasks?.length ?? 0}</span></>}
+            </button>
+          </div>
         </div>
-      )}
+        {progress && (
+          <div className="flex items-center gap-[14px]">
+            <div className="min-w-0 flex-1"><Segments total={progress.total} pct={progress.pct} label={`Thread progress: ${progress.label}`} /></div>
+            <span className="shrink-0 whitespace-nowrap font-mono text-[11px] text-text-2">{/task/.test(progress.label) ? 'TASKS' : 'PHASE'} {progress.done}/{progress.total} · {progress.pct}%</span>
+          </div>
+        )}
+      </header>
 
-      {board ?<TaskBoard thread={thread} agents={agents} /> : <div className="min-h-0 flex-1 overflow-y-auto">
-        <ol className="flex max-w-[960px] flex-col pb-2 pt-1">
+      {board ?<TaskBoard thread={thread} agents={agents} /> : <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+       {/* mt-auto: a short thread sits on the composer, like a chat; a long one scrolls as usual */}
+       <div className="mx-auto mt-auto w-full max-w-[820px] px-2 pb-[24px] pt-[28px] lg:px-[32px]">
+        <ol className="flex flex-col">
           {rows.map(({ m, first }) => {
-            if (m.kind === 'note') {
-              return (
-                <motion.li key={m.seq} {...arrives(m)} className="mt-2 whitespace-pre-wrap break-words pl-[68px] pr-2 text-meta text-muted lg:pl-[80px] lg:pr-3">
-                  <StateIcon kind="info" className="mr-[4px] inline size-[14px] align-[-2px]" />{m.text}
-                </motion.li>
-              );
-            }
             if (m.kind === 'phase') {
               const phases = cyclePhases(thread.build, m.cycle);
               const phase = phases?.[m.index];
               return phase && (
-                <motion.li key={m.seq} {...arrives(m)} className="mt-2 pl-[68px] pr-2 lg:pl-[80px] lg:pr-3">
-                  <PhaseCard phase={phase} index={m.index} total={phases.length} builder={phase.builder ? name(phase.builder) : undefined} reviews={cycleReviews(thread.build, m.cycle)} />
+                <motion.li key={m.seq} {...arrives(m)} className="mt-[26px] pl-[46px] first:mt-0">
+                  <PhaseCard phase={phase} index={m.index} total={phases.length} builder={phase.builder ? ((p) => (p.role ? `${p.alias} · ${p.role}` : p.alias))(nameParts(name(phase.builder), agents.find((a) => a.id === phase.builder))) : undefined} reviews={cycleReviews(thread.build, m.cycle)} />
                 </motion.li>
               );
             }
             if (m.kind === 'approval') {
               return (
-                <motion.li key={m.seq} {...arrives(m)} className="mt-2 pl-[68px] pr-2 lg:pl-[80px] lg:pr-3">
+                <motion.li key={m.seq} {...arrives(m)} className="mt-[26px] pl-[46px] first:mt-0">
                   <ApprovalCard
                     m={m}
                     name={name(m.agent)}
@@ -162,7 +174,7 @@ export function ThreadView({ thread, messages, agents, tags, onTag, onLink }: Pr
             if (m.kind === 'limit') {
               const busy = (fn: () => Promise<void>) => { setAnswering(true); void run(fn).finally(() => setAnswering(false)); };
               return (
-                <motion.li key={m.seq} {...arrives(m)} className="mt-2 pl-[68px] pr-2 lg:pl-[80px] lg:pr-3">
+                <motion.li key={m.seq} {...arrives(m)} className="mt-[26px] pl-[46px] first:mt-0">
                   <LimitCard
                     m={m}
                     name={name(m.agent)}
@@ -178,29 +190,31 @@ export function ThreadView({ thread, messages, agents, tags, onTag, onLink }: Pr
             const mine = card?.seq === m.seq;
             const you = m.kind === 'user';
             const author = m.kind === 'agent' ? name(m.agent) : 'You';
+            const parts = m.kind === 'agent' ? nameParts(author, agents.find((a) => a.id === m.agent)) : { alias: 'You' };
             const model = m.kind === 'agent' ? m.model || lastModel(messages, m.agent) : undefined;
             const mood = m.kind === 'agent' ? reactions.get(m.seq) : undefined;
             return (
-              <motion.li key={m.seq} {...arrives(m)} className={`group relative flex gap-1.5 px-2 hover:bg-raised/30 lg:gap-2 lg:px-3 ${first ? 'mt-2' : 'mt-[2px]'}`}>
-                {mine && <span aria-hidden className="absolute inset-y-0 left-0 w-[2px] bg-accent" />}
-                <div className="w-5 shrink-0">
+              <motion.li key={m.seq} {...arrives(m)} className={`group relative flex gap-[14px] ${first ? 'mt-[26px] first:mt-0' : 'mt-1'}`}>
+                {mine && <span aria-hidden className="absolute inset-y-0 -left-2 w-[2px] bg-accent-ink" />}
+                <div className="w-4 shrink-0">
                   {first ? (
-                    you ? <Avatar text="You" you /> : <AgentAvatar agent={m.kind === 'agent' ? agents.find((a) => a.id === m.agent) : undefined} name={author} />
+                    you ? <Avatar text="You" you /> : <AgentAvatar agent={m.kind === 'agent' ? agents.find((a) => a.id === m.agent) : undefined} name={author} live={thread.speaking === (m.kind === 'agent' ? m.agent : '')} />
                   ) : (
-                    <time dateTime={new Date(m.at).toISOString()} className="block whitespace-nowrap pr-1 text-right text-meta leading-[22px] text-muted opacity-0 group-hover:opacity-100">
+                    <time dateTime={new Date(m.at).toISOString()} className="block whitespace-nowrap text-right font-mono text-[10px] leading-[23px] text-muted opacity-0 group-hover:opacity-100">
                       {new Date(m.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}
                     </time>
                   )}
                 </div>
                 <div className="min-w-0 flex-1">
                   {first && (
-                    <div className="flex items-baseline gap-1">
-                      <span className="head">{author}</span>
-                      <time dateTime={new Date(m.at).toISOString()} className="shrink-0 whitespace-nowrap text-meta text-muted">{clock(m.at)}</time>
+                    <div className="mb-1 flex flex-wrap items-baseline gap-1">
+                      <span className="font-semibold text-secondary">{parts.alias}</span>
+                      {parts.role && <span className="text-[13px] text-muted">{parts.role}</span>}
+                      <time dateTime={new Date(m.at).toISOString()} className="shrink-0 whitespace-nowrap font-mono text-[11px] text-muted">{clock(m.at)}</time>
                       {model && (
-                        <span className="inline-flex items-center gap-[4px] rounded-full bg-raised px-1 text-meta text-muted" title={model}>
+                        <span className="ml-auto inline-flex items-center gap-[4px] self-center rounded-full border border-border px-1 py-[2px] font-mono text-[10.5px] leading-[14px] text-text-2" title={model}>
                           <ModelMark model={model} />
-                          {m.kind === 'agent' && m.engine ? `${m.engine === 'codex' ? 'Codex' : 'Claude'} / ` : ''}{shortModel(model)}
+                          {m.kind === 'agent' && m.engine ? `${m.engine === 'codex' ? 'codex' : 'claude'} · ` : ''}{shortModel(model)}
                         </span>
                       )}
                     </div>
@@ -225,8 +239,8 @@ export function ThreadView({ thread, messages, agents, tags, onTag, onLink }: Pr
                   )}
                   {mood && (
                     <div className="mt-1">
-                      <span className="inline-flex h-3 items-center gap-[4px] rounded-full border border-neutral-light bg-raised px-1 text-meta text-secondary">
-                        <span aria-hidden>{mood}</span>
+                      <span className="inline-flex h-[28px] items-center gap-[6px] rounded-full border border-border-strong bg-surface px-[10px] font-mono text-[11px] text-secondary">
+                        <StateIcon kind={mood === '👍' ? 'good' : 'bad'} className="size-[14px]" />
                         <span>1</span>
                         <span className="sr-only">{mood === '👍' ? 'You marked this as a good answer' : 'You marked this as a bad answer'}</span>
                       </span>
@@ -238,8 +252,10 @@ export function ThreadView({ thread, messages, agents, tags, onTag, onLink }: Pr
             );
           })}
         </ol>
+        {notes.length > 0 && <SystemLog notes={notes} failed={thread.status === 'error'} />}
         <ProgressRow thread={thread} agents={agents} />
         <div ref={end} />
+       </div>
       </div>}
 
       {/* The branch's final Git actions, once a build finished; a new cycle shows them blocked. */}
@@ -280,10 +296,10 @@ function Body({ text, agents, onTag, onLink }: { text: string; agents: AgentDef[
     tokenize(run).map((t, i) => {
       if (t.kind === 'text') return t.text;
       if (t.kind === 'mention') {
-        return <span key={i} className="rounded-xs bg-raised px-[4px] text-secondary">@{agents.find((a) => a.id === t.id)?.name ?? t.id}</span>;
+        return <span key={i} className="text-accent-ink">@{agents.find((a) => a.id === t.id)?.name ?? t.id}</span>;
       }
       return (
-        <button key={i} type="button" onClick={() => onTag(t.tag)} className="rounded-xs bg-raised px-[4px] text-secondary hover:brightness-125">
+        <button key={i} type="button" onClick={() => onTag(t.tag)} className="text-accent-ink hover:underline">
           #{t.tag}
         </button>
       );
@@ -294,18 +310,42 @@ function Body({ text, agents, onTag, onLink }: { text: string; agents: AgentDef[
 /** The two reactions, shown over the message on hover or focus. */
 function Mood({ current, react }: { current: Reaction | undefined; react: (e: Reaction) => void }) {
   return (
-    <div className="control-inset absolute -top-1 right-3 flex rounded-sm bg-primary p-[2px] opacity-0 focus-within:opacity-100 group-hover:opacity-100">
+    <div className="surface-card absolute -top-1 right-3 flex rounded-sm bg-surface p-[2px] opacity-0 focus-within:opacity-100 group-hover:opacity-100">
       {(['👍', '👎'] as const).map((e) => (
         <button
           key={e}
           onClick={() => current !== e && react(e)}
           aria-pressed={current === e}
           aria-label={e === '👍' ? 'Good answer' : 'Bad answer'}
-          className={`size-3 rounded-xs ${current === e ? 'control-raised bg-raised' : 'hover:bg-raised/50'}`}
+          className={`flex size-3 items-center justify-center rounded-xs ${current === e ? 'bg-raised text-secondary' : 'text-muted hover:bg-raised hover:text-secondary'}`}
         >
-          {e}
+          <StateIcon kind={e === '👍' ? 'good' : 'bad'} className="size-[14px]" />
         </button>
       ))}
+    </div>
+  );
+}
+
+/** The thread's system notices (missing plugins, runtimes, interruptions) in one collapsible mono log on the Rail tone. */
+function SystemLog({ notes, failed }: { notes: { seq: number; at: number; text: string }[]; failed: boolean }) {
+  const [open, setOpen] = useState(failed);
+  return (
+    <div className="flex flex-col gap-[6px] pl-[46px] pt-[26px]">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="-ml-1 inline-flex h-[28px] items-center gap-1 self-start rounded-[6px] px-1 font-mono text-[11px] uppercase tracking-[0.06em] text-text-2 hover:bg-raised hover:text-secondary">
+        <Disclosure open={open} className="size-[12px]" />
+        System log · {notes.length}
+        {failed && <span aria-hidden className="size-[6px] rounded-full bg-warning" />}
+      </button>
+      {open && (
+        <ul className="flex max-h-[240px] flex-col gap-[7px] overflow-y-auto rounded-sm border border-bar bg-primary px-[12px] py-[10px] font-mono text-[11.5px] leading-[1.5] text-muted">
+          {notes.map((n, i) => (
+            <li key={n.seq} className={`flex gap-[10px] whitespace-pre-wrap break-words ${failed && i === notes.length - 1 ? 'text-warning-text' : ''}`}>
+              <time dateTime={new Date(n.at).toISOString()} className={`shrink-0 ${failed && i === notes.length - 1 ? 'opacity-70' : 'text-faint'}`}>{new Date(n.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</time>
+              <span className="min-w-0">{n.text}</span>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

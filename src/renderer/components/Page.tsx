@@ -1,13 +1,26 @@
 import type { ReactNode } from 'react';
 import { Reveal } from '../motion';
 
-/** The 48px bar over a pane: its title in Outfit, then muted facts kept apart by space, and the pane's actions. */
-export function PaneHeader({ title, meta = [], actions }: { title: string; meta?: string[]; actions?: ReactNode }) {
+/** A state in a word or two: a tinted pill, mono and uppercase. `live` pulses in Signal, `warn` is Warning, `idle` is quiet. */
+export function StatusChip({ tone, children }: { tone: 'live' | 'warn' | 'idle'; children: ReactNode }) {
+  const look = { live: 'bg-accent-ink/10 text-accent-ink', warn: 'bg-warning/10 text-warning-text', idle: 'bg-raised text-text-2' }[tone];
+  const dot = { live: 'bg-accent-ink breathe', warn: 'bg-warning', idle: 'bg-decor' }[tone];
+  return (
+    <span className={`inline-flex shrink-0 items-center gap-[6px] rounded-full px-1 py-[2px] font-mono text-[11px] uppercase leading-[16px] ${look}`}>
+      <span aria-hidden className={`size-[6px] rounded-full ${dot}`} />
+      {children}
+    </span>
+  );
+}
+
+/** The 48px bar over a pane: its title in Space Grotesk, a status chip, then muted facts, and the pane's actions. */
+export function PaneHeader({ title, meta = [], chip, actions }: { title: string; meta?: string[]; chip?: ReactNode; actions?: ReactNode }) {
   return (
     <header className="drag flex h-6 shrink-0 items-center gap-1.5 border-b border-divider px-2 lg:px-3">
       {/* the title gives way first: what the thread is doing matters more than the rest of its name */}
       <h1 className="min-w-0 truncate text-title">{title}</h1>
-      <div className="flex min-w-0 max-w-[50%] gap-1.5 overflow-hidden text-meta text-muted">
+      {chip}
+      <div className="flex min-w-0 max-w-[50%] gap-1.5 overflow-hidden text-meta text-text-2">
         {meta.map((m, i) => (
           <span key={m} className={i === meta.length - 1 ? 'truncate' : 'shrink-0'}>{m}</span>
         ))}
@@ -50,7 +63,7 @@ export function Empty({ glyph, title, children, action }: { glyph?: ReactNode; t
   return (
     <Reveal className="flex flex-col items-start gap-2 px-2 py-5 lg:px-3">
       {glyph && <span aria-hidden className="h-0.5 w-3 rounded-xs bg-divider" />}
-      <h2 className="text-title">{title}</h2>
+      <h2 className="font-heading text-title">{title}</h2>
       {children && <p className="max-w-[60ch] text-muted">{children}</p>}
       {action}
     </Reveal>

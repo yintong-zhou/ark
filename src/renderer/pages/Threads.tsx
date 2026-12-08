@@ -13,12 +13,13 @@ import { DiffView } from '../components/DiffView';
 import { Editor } from '../components/Editor';
 import { FileTree } from '../components/FileTree';
 import { GitView } from '../components/GitView';
-import { AgentsIcon, CloseIcon, ExplorerIcon, GitBranchIcon, PlusIcon, ThreadIcon, TrashIcon, StateIcon } from '../components/Icons';
+import { CloseIcon, PlusIcon, ThreadIcon, TrashIcon, StateIcon } from '../components/Icons';
 import { Empty, PaneHeader } from '../components/Page';
 import { loadFlag, saveFlag } from '../saved';
 import { Main, Pill, Presence, Sidebar, SideLabel, SideRow } from '../components/Shell';
 import { TabStrip } from '../components/TabStrip';
 import { TeamPanel } from '../components/TeamPanel';
+import { CostPanel } from '../components/CostPanel';
 import { TerminalPanel } from '../components/TerminalPanel';
 import { ThreadView } from '../components/ThreadView';
 import { BUTTON, CTA, ICON_BUTTON } from '../components/ui';
@@ -41,11 +42,10 @@ type Props = {
 };
 
 /** The workspace view outlives this screen; threads stay visible in the left column. */
-type View = 'team' | 'files' | 'git';
+type View = 'team' | 'costs' | 'files' | 'git';
 let lastView: View = 'team';
 const keepView = (v: View) => (lastView = v);
-const VIEW_LABEL: Record<View, string> = { team: 'Team', files: 'Files', git: 'Git' };
-const VIEW_ICON = { team: AgentsIcon, files: ExplorerIcon, git: GitBranchIcon };
+const VIEW_LABEL: Record<View, string> = { team: 'Team', costs: 'Costs', files: 'Files', git: 'Git' };
 
 /** What a thread row says on the right. */
 const trail = (t: Thread) =>
@@ -73,7 +73,7 @@ export function Threads({ ws, project, draft, onDraft, problem, attempt, onAddPr
   const [workspaceOpen, setWorkspaceOpen] = useState(() => loadFlag('ark-workspace-open', true));
   const toggleWorkspace = () => setWorkspaceOpen((open) => { saveFlag('ark-workspace-open', !open); return !open; });
   const [selectedView, setViewState] = useState(lastView);
-  const view = selectedView === 'team' && !thread ? 'files' : selectedView;
+  const view = (selectedView === 'team' || selectedView === 'costs') && !thread ? 'files' : selectedView; // Team and Costs belong to a thread
   const setView = (v: View) => setViewState(keepView(v));
   // Files and Git show the project, or the open thread's worktree once its build has one.
   const worktree = thread?.build && !thread.build.removed ? thread.build.worktree : undefined;
@@ -107,6 +107,24 @@ export function Threads({ ws, project, draft, onDraft, problem, attempt, onAddPr
   const tabs = useTabs(project?.id);
   const fileDoc = tabs.active ? tabs.docs.find((d) => d.tab.key === tabs.active) : undefined;
   const showThread = () => project && activate(project.id, null);
+  const newThread = () => {
+    if (!project) return;
+    showThread();
+    onDraft(true);
+  };
+  const newThreadKey = useRef(newThread);
+  useEffect(() => { newThreadKey.current = newThread; });
+  useEffect(() => {
+    // Ctrl+N opens a new thread, except where the key already means something: the terminal (the user's shell) or an IME
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.ctrlKey || e.shiftKey || e.altKey || e.metaKey || e.key.toLowerCase() !== 'n' || e.defaultPrevented || e.isComposing) return;
+      if (e.target instanceof Element && e.target.closest('.xterm')) return;
+      e.preventDefault();
+      newThreadKey.current();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const showWorktree = (id: string) => {
     onDraft(false);
     showThread();
@@ -173,7 +191,8 @@ export function Threads({ ws, project, draft, onDraft, problem, attempt, onAddPr
         label="Threads"
         footer={project && (
           <div className="flex flex-wrap items-center gap-1 border-t border-divider p-1.5">
-            <p className="min-w-0 flex-1 truncate text-meta text-muted" title={project.dir}>{project.dir}</p>
+            <StateIcon kind="folder" className="size-[14px] shrink-0 text-muted" />
+            <p className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-text-2" title={project.dir}>{project.dir}</p>
             {!project.git && view !== 'git' && initGit}
             <button onClick={async () => {
               if (await confirmAction(`Remove ${project.name} from Ark? Running threads will be paused. Files and threads are kept; add the folder again to restore it.`)) void attempt(() => ws.removeProject(project.id));
@@ -183,7 +202,16 @@ export function Threads({ ws, project, draft, onDraft, problem, attempt, onAddPr
       >
         {project ? (
           <>
-            <SideRow lead={<PlusIcon />} selected={draft} onClick={() => (showThread(), onDraft(true))}>New thread</SideRow>
+            <button
+              onClick={newThread}
+              aria-current={draft ? 'page' : undefined}
+              aria-keyshortcuts="Control+N"
+              className={`flex h-[38px] w-full items-center gap-[10px] rounded-[9px] border bg-surface px-[12px] text-[13px] text-secondary hover:border-border-strong [&_svg]:size-[14px] ${draft ? 'border-border-strong' : 'border-border'}`}
+            >
+              <PlusIcon />
+              <span className="flex-1 text-left">New thread</span>
+              <span className="font-mono text-[10.5px] text-muted">Ctrl N</span>
+            </button>
             <SideLabel>Threads</SideLabel>
             {tags.length > 0 && (
               <ul className="flex flex-wrap gap-[4px] px-1 pb-1">
@@ -322,28 +350,28 @@ export function Threads({ ws, project, draft, onDraft, problem, attempt, onAddPr
           label="Workspace"
           side="right"
           header={
-            <div role="tablist" aria-label="Workspace view" className="control-inset no-drag flex min-w-0 gap-0.5 overflow-x-auto rounded-md bg-primary p-0.5">
-              {(['team', 'files', 'git'] as const).filter((v) => v !== 'team' || thread).map((v) => {
-                const Icon = VIEW_ICON[v];
-                return (
+            <div className="flex min-w-0 flex-1 items-center justify-between gap-1">
+              <div role="tablist" aria-label="Workspace view" className="no-drag flex min-w-0 gap-[2px] overflow-x-auto [scrollbar-width:none] rounded-[9px] border border-divider bg-track p-[3px]">
+                {(['team', 'costs', 'files', 'git'] as const).filter((v) => thread || (v !== 'team' && v !== 'costs')).map((v) => (
                   <button
                     key={v}
                     role="tab"
-                    aria-label={VIEW_LABEL[v]}
-                    title={VIEW_LABEL[v]}
                     aria-selected={view === v}
                     onClick={() => setView(v)}
-                    className={`flex size-4 shrink-0 items-center justify-center rounded-sm text-body [&_svg]:size-2 ${view === v ? 'control-raised bg-raised text-secondary' : 'text-muted hover:text-secondary'}`}
+                    className={`h-[28px] shrink-0 rounded-[6px] px-[12px] text-[12.5px] ${view === v ? 'segment-key font-medium text-secondary' : 'text-text-2 hover:text-secondary'}`}
                   >
-                    <Icon />
+                    {VIEW_LABEL[v]}
                   </button>
-                );
-              })}
+                ))}
+              </div>
+              {thread && (() => { const n = thread.phase === 'team' ? 1 : thread.team.length; return <span className="shrink-0 font-mono text-[11px] text-muted">{n} {n === 1 ? 'AGENT' : 'AGENTS'}</span>; })()}
             </div>
           }
         >
           {view === 'team' && thread ? (
             <TeamPanel thread={thread} messages={ws.messages} agents={threadAgents} />
+          ) : view === 'costs' && thread ? (
+            <CostPanel thread={thread} messages={ws.messages} agents={threadAgents} />
           ) : (
             <div className="p-1">
               {worktree && (

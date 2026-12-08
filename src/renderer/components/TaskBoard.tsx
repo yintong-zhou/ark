@@ -101,7 +101,7 @@ export function TaskBoard({ thread, agents }: { thread: Thread; agents: AgentDef
             <section
               key={column}
               aria-label={TASK_LABELS[column]}
-              className={`min-w-0 rounded-lg border bg-primary/40 p-1.5 ${dragging && over === column ? 'border-accent' : 'border-divider'}`}
+              className={`min-w-0 rounded-lg border bg-primary/40 p-1.5 ${dragging && over === column ? 'border-accent-ink' : 'border-divider'}`}
               onDragOver={(e) => { if (dragging) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setOver(column); } }}
               onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver((o) => (o === column ? undefined : o)); }}
               onDrop={(e) => { e.preventDefault(); drop(column); }}

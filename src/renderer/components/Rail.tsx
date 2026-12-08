@@ -18,10 +18,10 @@ type Props = {
   onForward?: () => void;
 };
 
-const TILE = 'relative flex size-5 items-center justify-center rounded-md';
-const tone = (on: boolean) => (on ? 'text-secondary' : 'text-muted hover:bg-raised/50 hover:text-secondary');
+const TILE ='relative flex size-5 items-center justify-center rounded-md';
+const tone = (on: boolean) => (on ? 'text-secondary' : 'text-muted hover:bg-raised hover:text-secondary');
 /** The tile behind the open project or area; it glides from one to the next. */
-const Lit = () => <Highlight group="rail" className="control-raised absolute inset-0 rounded-md bg-raised" />;
+const Lit = () => <Highlight group="rail" className="control-raised absolute inset-0 rounded-md" />;
 
 /** The far-left column: the logo once, the projects, and the places that belong to no project: Chat and Settings. */
 export function Rail({ projects, waiting, area, projectId, onProject, onAddProject, onArea, onBack, onForward }: Props) {
@@ -41,16 +41,16 @@ export function Rail({ projects, waiting, area, projectId, onProject, onAddProje
           const on = area === 'threads' && p.id === projectId;
           return (
             <li key={p.id} className="relative">
-              {waiting.has(p.id) && <span aria-hidden className="absolute -left-[12px] inset-y-0 w-[2px] bg-accent" />}
               <button
                 onClick={() => onProject(p)}
                 title={p.name}
                 aria-label={waiting.has(p.id) ? `${p.name}, a thread waits for you` : p.name}
                 aria-current={on ? 'page' : undefined}
-                className={`${TILE} head ${on ? '' : 'bg-sidebar hover:bg-raised/50'}`}
+                className={`${TILE} font-mono text-[12px] font-medium text-secondary ${on ? '' : 'bg-sidebar hover:bg-raised'}`}
               >
                 {on && <Lit />}
                 <span className="relative">{initials(p.name)}</span>
+                {(on || waiting.has(p.id)) && <span aria-hidden className={`absolute -right-[2px] -top-[2px] size-[7px] rounded-full ${on ? 'bg-accent-ink' : 'bg-warning'}`} />}
               </button>
             </li>
           );

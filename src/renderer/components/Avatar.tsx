@@ -1,7 +1,7 @@
 const SIZE = {
-  24: 'size-3 text-meta',
-  32: 'size-4 text-meta',
-  40: 'size-5 text-body',
+  24: 'size-3 rounded-[6px] text-[10px]',
+  32: 'size-4 rounded-sm text-[11px]',
+  40: 'size-5 rounded-sm text-[12px]',
 } as const;
 
 /** Two letters for an avatar: the first letters of two words, or the first two letters of one. */
@@ -11,17 +11,17 @@ export const initials = (name: string): string => {
 };
 
 /**
- * The only round, image-like element. Agents are Raised with Secondary letters; the person at the
- * keyboard is inverted (Light neutral with Primary letters), so the two never need a hue to differ.
- * `inset` is for an avatar that sits on a Raised card.
+ * A rounded square (8px) in Raised with a 1px Border and a two-letter monogram in mono: no illustration, no colour
+ * per agent. The person at the keyboard is inverted (Light neutral with Primary letters).
+ * `inset` is for an avatar that sits on a card. `live` outlines it in Signal: the agent is at work.
  */
-export function Avatar({ text, size = 40, you = false, inset = false, title }: { text: string; size?: keyof typeof SIZE; you?: boolean; inset?: boolean; title?: string }) {
+export function Avatar({ text, size = 32, you = false, inset = false, live = false, title }: { text: string; size?: keyof typeof SIZE; you?: boolean; inset?: boolean; live?: boolean; title?: string }) {
   return (
     <span
       title={title}
       aria-hidden
-      className={`inline-flex shrink-0 select-none items-center justify-center rounded-full font-heading font-semibold ${SIZE[size]} ${
-        you ? 'bg-neutral-light text-primary' : `${inset ? 'bg-primary' : 'bg-raised'} text-secondary`
+      className={`inline-flex shrink-0 select-none items-center justify-center border font-mono font-medium ${SIZE[size]} ${live ? 'border-accent-ink' : 'border-border'} ${
+        you ? 'border-border-strong bg-raised text-text-2' : `${inset ? 'bg-primary' : 'bg-raised'} text-secondary`
       }`}
     >
       {text}
@@ -41,7 +41,7 @@ export function forgetImage(id: string): void {
   images.delete(id);
 }
 
-export function AgentAvatar({ agent, name, size = 40, inset = false, title }: { agent?: Pick<AgentDef, 'id' | 'avatar'>; name: string; size?: 24 | 32 | 40; inset?: boolean; title?: string }) {
+export function AgentAvatar({ agent, name, size = 32, inset = false, live = false, title }: { agent?: Pick<AgentDef, 'id' | 'avatar'>; name: string; size?: 24 | 32 | 40; inset?: boolean; live?: boolean; title?: string }) {
   const [loaded, setLoaded] = useState<{ id: string; image: ImageInput | null }>();
   const id = agent?.id;
   const avatar = agent?.avatar;
@@ -57,8 +57,8 @@ export function AgentAvatar({ agent, name, size = 40, inset = false, title }: { 
     return () => { active = false; };
   }, [id, avatar]);
   const picture = avatar === 'custom' && loaded && loaded.id === id ? loaded.image : null;
-  if (picture) return <span title={title} aria-hidden className={`inline-flex shrink-0 overflow-hidden rounded-full ${SIZE[size]}`}><img className="h-full w-full object-cover" src={`data:${picture.mime};base64,${picture.data}`} alt="" /></span>;
+  if (picture) return <span title={title} aria-hidden className={`inline-flex shrink-0 overflow-hidden rounded-full border ${live ? 'border-accent-ink' : 'border-transparent'} ${SIZE[size]}`}><img className="h-full w-full object-cover" src={`data:${picture.mime};base64,${picture.data}`} alt="" /></span>;
   const face = avatar && faceImage(avatar);
-  if (face) return <span title={title} aria-hidden className={`inline-flex shrink-0 overflow-hidden rounded-full ${SIZE[size]} ${inset ? 'bg-primary' : 'bg-raised'}`}><SlimeImage src={face} phase={id || avatar || name} /></span>;
-  return <Avatar text={initials(name)} size={size} inset={inset} title={title} />;
+  if (face) return <span title={title} aria-hidden className={`inline-flex shrink-0 overflow-hidden rounded-full border ${live ? 'border-accent-ink' : 'border-transparent'} ${SIZE[size]} ${inset ? 'bg-primary' : 'bg-raised'}`}><SlimeImage src={face} phase={id || avatar || name} /></span>;
+  return <Avatar text={initials(name)} size={size} inset={inset} live={live} title={title} />;
 }

@@ -1,87 +1,97 @@
 @import "tailwindcss";
 
 /*
- * Brand tokens (brand-guidelines.md). Tailwind's own palette, radii and type sizes are cleared
- * so that only brand values can be written in a class name.
+ * Carbon (brand-guidelines.md): a quiet instrument panel. Tailwind's own palette, radii and type sizes are
+ * cleared so that only brand values can be written in a class name. Old role names keep their role
+ * (primary = Rail, content/sidebar = Ground, secondary = Primary text); the roles that gained a tone are new.
  */
 @theme {
   --color-*: initial;
-  --color-primary: #0E1013;     /* rail, title bar, status bar */
-  --color-secondary: #FAFAF9;   /* names, titles, selected items */
-  --color-accent: #00A896;      /* calls to action, and "your turn" (bar, dot) */
-  --color-raised: #2C2F36;      /* Dark neutral: cards, selected and hovered rows, menus */
-  --color-neutral-light: #DEE1E6; /* message body */
-  /* Steps from Primary toward Secondary: no new hue */
-  --color-sidebar: #17191C;     /* Primary + 4% Secondary: sidebar, team panel */
-  --color-content: #131518;     /* Primary + 2% Secondary: the thread, composer field */
-  --color-divider: rgb(44 47 54 / 0.6);      /* Dark neutral at 60% */
-  --color-muted: rgb(222 225 230 / 0.55);    /* Light neutral at 55%: timestamps, headers, inactive rows */
+  --color-primary: #070809;       /* Rail: far-left rail, title bar, status bar, system log; also the inset behind a field on a card */
+  --color-content: #0A0B0D;       /* Ground: app background, thread */
+  --color-sidebar: #0A0B0D;       /* Ground: sidebar, workspace panel, menus */
+  --color-surface: #0E0F12;       /* cards, composer, segmented controls, secondary buttons */
+  --color-raised: #15171B;        /* selected rows, avatars, inline code, hovered ghost buttons */
+  --color-selected: #1C1E23;      /* the active segment of a segmented control */
+  --color-track: #0E0F12;         /* the track of a segmented control (Raised in light) */
+  --color-bar: #16181C;           /* the track of a thin bar (team share, cost and limit meters) */
+  --color-meter-prev: #3A3E46;    /* a meter's earlier share, before this thread */
+  --color-divider: #1A1C20;       /* Hairline: 1px dividers between columns and sections */
+  --color-border: #1E2025;        /* outlines of cards, pills, buttons, bar tracks */
+  --color-border-strong: #2A2D33; /* composer outline, reaction pills, scrollbar thumb */
+  --color-secondary: #EDEEF0;     /* Primary text: titles, names, selected items */
+  --color-neutral-light: #C9CDD3; /* Body text: message body */
+  --color-text-2: #9BA1AB;        /* Secondary text: secondary sentences, model pills, values */
+  --color-muted: #7C828C;         /* Muted text: timestamps, roles, section labels, placeholders */
+  --color-decor: #5C616A;         /* idle dots, empty bars. Never text. */
+  --color-faint: #5C616A;         /* the quietest text: system log timestamps */
+  --color-accent: #C8F542;        /* Signal: fills (Send button, verdict tags) */
+  --color-accent-ink: #C8F542;    /* Signal as text or a thin mark; darker in the light theme */
+  --color-on-accent: #0D0E10;     /* text and icons on a Signal fill, both themes */
+  --color-warning: #F5A524;       /* dots and status only */
+  --color-warning-text: #F5B544;  /* text for interruptions and errors */
 
-  --font-heading: "Outfit", sans-serif;
-  --font-body: "Hanken Grotesk", sans-serif;
-  --font-mono: "Cascadia Mono", Consolas, monospace;
+  --font-heading: "Space Grotesk", system-ui, "Segoe UI", sans-serif; /* display: thread title, workspace name, big numbers */
+  --font-body: "Inter", system-ui, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Consolas, monospace; /* data: model, time, tokens, paths, status */
 
   /* Brand scale: multipliers 1,2,3,5,8,13 = 8,16,24,40,64,104px. Also 4 (32px) and 6 (48px) for rows and bars. */
   --spacing: 8px;
 
   --radius-*: initial;
-  --radius-xs: 4px;
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
+  --radius-xs: 4px;   /* tags */
+  --radius-sm: 8px;   /* buttons, icon buttons, avatars, rows */
+  --radius-md: 10px;  /* workspace tiles, panel rows */
+  --radius-lg: 12px;  /* cards, composer */
 
   --text-*: initial;
   --text-meta: 12px;
   --text-meta--line-height: 16px;
-  --text-body: 15px;
+  --text-body: 14px;
   --text-body--line-height: 22px;
-  --text-title: 18px;
-  --text-title--line-height: 24px;
+  --text-title: 20px;
+  --text-title--line-height: 25px;
 }
 
 :root {
   color-scheme: dark; /* native selects, scrollbars and the caret follow the dark surfaces */
-  --edge-light: rgb(222 225 230 / 0.10);
-  --depth-control: inset 0 1px 0 rgb(250 250 249 / 0.07), 0 2px 3px rgb(0 0 0 / 0.20);
-  --depth-card: inset 0 1px 0 rgb(250 250 249 / 0.04), 0 4px 12px rgb(0 0 0 / 0.14);
   --ease: cubic-bezier(0.22, 1, 0.36, 1); /* the one easing curve (same as EASE in motion.tsx) */
-  --depth-floating: inset 0 1px 0 rgb(250 250 249 / 0.06), 0 12px 32px rgb(0 0 0 / 0.40), 0 2px 6px rgb(0 0 0 / 0.24);
-  /* Buttons (control-key). Dark keeps the 1px top light; the accent button is the same as the others here. */
-  --depth-key: var(--depth-control);
-  --edge-key: var(--edge-light);
-  --depth-key-pressed: inset 0 1px 3px rgb(0 0 0 / 0.25);
-  --press-key: scale(0.97);
-  --hover-key: 1.25;
-  --depth-key-accent: var(--depth-key);
-  --edge-key-accent: var(--edge-key);
-  --depth-key-accent-pressed: var(--depth-key-pressed);
+  --depth-floating: 0 12px 32px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.3);
+  --depth-composer: 0 0 0 4px var(--color-content), 0 8px 24px rgb(0 0 0 / 0.35);
+  --depth-segment: none;
+  --edge-segment: transparent;
+  --scroll-thumb: #2A2D33;
 }
 
-/* Light theme: the same roles, inverted along the same neutral ramp (no new hues). Set by data-theme on <html>. */
+/* Carbon light: the same roles on an off-white ground. Set by data-theme on <html>. */
 :root[data-theme='light'] {
   color-scheme: light;
-  --color-primary: #E9EBEE;       /* rail, title bar, status bar */
-  --color-secondary: #0E1013;     /* names, titles, selected items */
-  --color-accent: #007F72;        /* darker teal: keeps contrast on light surfaces */
-  --color-raised: #FFFFFF;        /* cards, selected and hovered rows, menus */
-  --color-neutral-light: #2C2F36; /* message body */
-  --color-sidebar: #F1F2F4;
-  --color-content: #FAFAF9;
-  --color-divider: rgb(14 16 19 / 0.12);
-  --color-muted: rgb(44 47 54 / 0.62);
-  --edge-light: rgb(14 16 19 / 0.10);
-  --depth-control: inset 0 1px 0 rgb(255 255 255 / 0.8), 0 1px 2px rgb(14 16 19 / 0.12);
-  --depth-card: 0 2px 8px rgb(14 16 19 / 0.08);
-  --depth-floating: 0 12px 32px rgb(14 16 19 / 0.18), 0 2px 6px rgb(14 16 19 / 0.10);
-  /* Buttons are solid keys with a hard lower edge and a soft shadow: depth without any highlight or gloss. Pressing sinks the key. */
-  --depth-key: 0 2px 0 rgb(14 16 19 / 0.16), 0 4px 8px rgb(14 16 19 / 0.08);
-  --edge-key: rgb(14 16 19 / 0.14);
-  --depth-key-pressed: 0 1px 0 rgb(14 16 19 / 0.16);
-  --press-key: translateY(1px);
-  --hover-key: 0.96;
-  --depth-key-accent: 0 2px 0 #005A50, 0 4px 8px rgb(0 127 114 / 0.28);
-  --edge-key-accent: #006B60;
-  --depth-key-accent-pressed: 0 1px 0 #005A50;
+  --color-primary: #F6F7F8;
+  --color-content: #FCFCFD;
+  --color-sidebar: #FCFCFD;
+  --color-surface: #FFFFFF;
+  --color-raised: #F1F2F4;
+  --color-selected: #FFFFFF;
+  --color-track: #F1F2F4;
+  --color-bar: #EEF0F2;
+  --color-meter-prev: #B8BDC4;
+  --color-divider: #ECEDF0;
+  --color-border: #E4E6EA;
+  --color-border-strong: #D5D8DD;
+  --color-secondary: #0D0E10;
+  --color-neutral-light: #2C3036;
+  --color-text-2: #5A606A;
+  --color-muted: #6B717B;
+  --color-decor: #A3A9B1;
+  --color-faint: #6B717B;
+  --color-accent-ink: #4C5F14;    /* Signal 50% toward black: text and thin marks on light grounds */
+  --color-warning-text: #B45309;
+  --depth-floating: 0 12px 32px rgb(13 14 16 / 0.16), 0 2px 6px rgb(13 14 16 / 0.08);
+  --depth-composer: 0 0 0 4px var(--color-content), 0 8px 24px rgb(13 14 16 / 0.10);
+  /* the selected segment is a white key: a 1px ring and a short soft shadow */
+  --depth-segment: 0 1px 2px rgb(13 14 16 / 0.10);
+  --edge-segment: #E4E6EA;
+  --scroll-thumb: #D5D8DD;
 }
 
 /* In the base layer, so a utility on an element can still override these */
@@ -95,90 +105,96 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* Names and headings are Inter 600; only the pane title is Space Grotesk. One weight per heading. */
   h1, h2, h3, h4 {
-    @apply font-heading font-semibold text-secondary;
+    @apply font-body font-semibold text-secondary;
+  }
+  h1 {
+    @apply font-heading;
+    letter-spacing: -0.015em;
   }
 
   * {
     box-sizing: border-box;
     scrollbar-width: thin;
-    scrollbar-color: var(--color-raised) transparent;
+    scrollbar-color: var(--scroll-thumb) transparent;
   }
 
-  /* State changes ease instead of snapping: named properties only, never layout. */
+  /* Hover changes colour and background; nothing moves. */
   @media (prefers-reduced-motion: no-preference) {
     button, a, summary, input, textarea, select, [role='tab'], [role='menuitem'], [role='menuitemradio'], [class*='hover:'], [class*='focus-within:'] {
-      transition-property: color, background-color, border-color, box-shadow, opacity, filter, transform;
+      transition-property: color, background-color, border-color, opacity;
       transition-duration: 120ms;
       transition-timing-function: var(--ease);
     }
   }
 
   :focus-visible {
-    outline: 2px solid var(--color-neutral-light);
+    outline: 2px solid var(--color-text-2);
     outline-offset: 2px;
   }
 }
 
-/* Elevation belongs to things you can act on; the workspace columns stay quiet. */
+/* The interface is flat: columns, rows and cards separate by tone and a 1px border, never by shadow. */
+
+/* A selected row or tile: the Raised fill alone. */
 @utility control-raised {
-  box-shadow: var(--depth-control);
-  border: 1px solid var(--edge-light);
-  &:enabled:active {
-    box-shadow: inset 0 1px 3px rgb(0 0 0 / 0.25);
-    @media (prefers-reduced-motion: no-preference) { transform: scale(0.97); }
-  }
+  background-color: var(--color-raised);
 }
 
-/* A button: raised like control-raised in the dark theme, a solid key in the light one. */
+/* The selected segment of a segmented control: Selected tab in dark, a white key with a ring in light. */
+@utility segment-key {
+  background-color: var(--color-selected);
+  box-shadow: 0 0 0 1px var(--edge-segment), var(--depth-segment);
+}
+
+/* A button: outlined by a 1px Border. */
 @utility control-key {
-  box-shadow: var(--depth-key);
-  border: 1px solid var(--edge-key);
-  &:enabled:active {
-    box-shadow: var(--depth-key-pressed);
-    @media (prefers-reduced-motion: no-preference) { transform: var(--press-key); }
-  }
+  border: 1px solid var(--color-border);
 }
 
-/* With control-key, on a filled accent button: its edges are deeper teal. */
-@utility control-key-accent {
-  --depth-key: var(--depth-key-accent);
-  --edge-key: var(--edge-key-accent);
-  --depth-key-pressed: var(--depth-key-accent-pressed);
-}
-
+/* A field: a 1px Border; the composer's own input is borderless. */
 @utility control-inset {
-  box-shadow: inset 0 1px 3px rgb(0 0 0 / 0.22);
+  border: 1px solid var(--color-border);
 }
 
 @utility surface-card {
-  border: 1px solid var(--edge-light);
-  box-shadow: var(--depth-card);
+  border: 1px solid var(--color-border);
 }
 
+/* Only what floats gets a shadow: menus and dialogs. */
 @utility surface-floating {
-  border: 1px solid var(--edge-light);
+  border: 1px solid var(--color-border-strong);
   box-shadow: var(--depth-floating);
 }
 
+/* The composer: a Ground ring plus a soft drop shadow. */
 @utility composer-surface {
-  box-shadow: var(--depth-card);
+  box-shadow: var(--depth-composer);
 }
 
-/* A name or title: Outfit 600 in Secondary */
+/* A name or title: Inter 600 in Primary text */
 @utility head {
-  font-family: var(--font-heading);
+  font-family: var(--font-body);
   font-weight: 600;
   color: var(--color-secondary);
 }
 
-/* A section header in a sidebar: small, spaced, muted */
-@utility section {
-  font-family: var(--font-body);
-  font-weight: 400;
-  font-size: 12px;
+/* Machine data (model, time, tokens, path, state) is set in mono. */
+@utility mono {
+  font-family: var(--font-mono);
+  font-size: 11px;
   line-height: 16px;
-  letter-spacing: 0.04em;
+}
+
+/* A section or status label: mono, uppercase, spaced, muted */
+@utility section {
+  font-family: var(--font-mono);
+  font-weight: 400;
+  font-size: 10.5px;
+  line-height: 16px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
   color: var(--color-muted);
 }
 
@@ -190,13 +206,14 @@
   -webkit-app-region: no-drag;
 }
 
-/* Presence: whoever is speaking breathes slowly. */
-@keyframes presence {
-  50% { opacity: 0.35; }
+/* The one motion: a 1.8s pulse ring on a live dot (the agent at work, the running step). */
+@keyframes pulse-ring {
+  from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-accent-ink) 55%, transparent); }
+  to { box-shadow: 0 0 0 6px transparent; }
 }
 @utility breathe {
   @media (prefers-reduced-motion: no-preference) {
-    animation: presence 1.6s ease-in-out infinite;
+    animation: pulse-ring 1.8s ease-out infinite;
   }
 }
 
@@ -219,7 +236,7 @@
   }
 }
 
-/* Slimes gently squash and settle inside their avatar circles. */
+/* Agent faces gently squash and settle inside their avatar circles. */
 @keyframes slime-idle {
   0%, 58%, 100% { transform: scale(1, 1); }
   70% { transform: translateY(2%) scale(1.06, 0.94); }

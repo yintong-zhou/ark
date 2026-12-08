@@ -49,7 +49,7 @@ function defineTheme(monaco: Monaco) {
       'editor.lineHighlightBackground': v('sidebar'),
       'editor.selectionBackground': v('raised'),
       'editorCursor.foreground': v('secondary'),
-      'editorLineNumber.foreground': light ? '#2C2F368C' : '#DEE1E68C', // body colour at 55%: muted
+      'editorLineNumber.foreground': v('muted'),
       'editorLineNumber.activeForeground': v('neutral-light'),
       'editorWidget.background': v('sidebar'),
       'minimap.background': v('content'),

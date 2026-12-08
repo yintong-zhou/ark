@@ -102,7 +102,7 @@ export async function create(projectId: string, root: RootRef, shell: ShellOptio
   let xterm: Terminal | undefined;
   try {
     const { Terminal, FitAddon } = await loadXterm();
-    const x = (xterm = new Terminal({ scrollback: 5000, fontFamily: "'Cascadia Mono', Consolas, monospace", fontSize: 13, theme: theme() }));
+    const x = (xterm = new Terminal({ scrollback: 5000, fontFamily: "'JetBrains Mono', ui-monospace, Consolas, monospace", fontSize: 13, theme: theme() }));
     const fit = new FitAddon();
     x.loadAddon(fit);
     const id = await window.ark.terminal.create(root, shell.id, x.cols || 80, x.rows || 24);

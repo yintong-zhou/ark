@@ -3,14 +3,13 @@ import { ACCEPT, checkUploads } from '@shared/attachments';
 import { activeToken } from '@shared/tokens';
 import { Staged } from './Attachments';
 import { AgentAvatar } from './Avatar';
-import { EmojiPicker } from './EmojiPicker';
 import { PaperclipIcon, SendIcon, StateIcon } from './Icons';
 import { CTA, CTA_ICON, ICON_BUTTON } from './ui';
 
 type Option = { key: string; insert: string; lead: ReactNode; label: string; hint?: string };
 
 /**
- * The bar under a conversation: attach, emoji, the text, Send (the only Accent element). Enter sends,
+ * The bar under a conversation: attach, mention, the text, Send (the only Signal button). Enter sends,
  * Shift+Enter breaks the line. Typing @ offers the agents, typing # offers the tags (and a new one).
  * Files come from the paperclip, a drop or a paste, and wait here until the message goes.
  */
@@ -77,122 +76,135 @@ export function Composer({ label, placeholder, value, onChange, onSubmit, disabl
   };
 
   return (
-    <div className="relative shrink-0 px-2 pb-2 pt-1.5 lg:px-3 lg:pb-3">
-      {options.length > 0 && token && (
-        <ul id={listId} role="listbox" aria-label={token.trigger === '@' ? 'Agents' : 'Tags'} className="surface-floating arrive absolute bottom-full left-2 z-10 mb-1 w-[min(280px,calc(100%-32px))] rounded-md bg-sidebar p-0.5 lg:left-3">
-          {options.map((o, i) => (
-            <li key={o.key} role="option" aria-selected={i === sel}>
+    <div className="shrink-0 px-2 pb-[20px] pt-[12px] lg:px-[32px]">
+      <div className="relative mx-auto max-w-[756px]">
+        {options.length > 0 && token && (
+          <ul id={listId} role="listbox" aria-label={token.trigger === '@' ? 'Agents' : 'Tags'} className="surface-floating arrive absolute bottom-full left-0 z-10 mb-1 w-[min(280px,100%)] rounded-md bg-sidebar p-0.5">
+            {options.map((o, i) => (
+              <li key={o.key} role="option" aria-selected={i === sel}>
+                <button
+                  type="button"
+                  // mousedown, not click: the text field must keep the focus
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    insertAt(token.start, caret, o.insert);
+                  }}
+                  className={`flex h-4 w-full items-center gap-1 rounded-xs px-1 text-left ${i === sel ? 'bg-primary text-secondary' : 'text-neutral-light hover:bg-primary/60'}`}
+                >
+                  <span className="flex w-3 shrink-0 justify-center">{o.lead}</span>
+                  <span className="min-w-0 flex-1 truncate">{o.label}</span>
+                  {o.hint && <span className="text-meta text-muted">{o.hint}</span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {(problem ?? note) && <p role="alert" className="pb-1 text-meta text-muted">{problem ?? note}</p>}
+        <div
+          onDragOver={(e) => {
+            if (!attach || !e.dataTransfer.types.includes('Files')) return;
+            e.preventDefault();
+            setOver(true);
+          }}
+          onDragLeave={() => setOver(false)}
+          onDrop={(e) => {
+            if (!attach) return;
+            e.preventDefault();
+            setOver(false);
+            add([...e.dataTransfer.files]);
+          }}
+          className={`composer-surface flex flex-col rounded-lg border bg-surface ${over ? 'border-muted' : 'border-border-strong'}`}
+        >
+          {files.length > 0 && <Staged files={files} onRemove={(f) => setFiles(files.filter((x) => x !== f))} />}
+          {/* the box is the field: a 48px input on its own row, then the tools */}
+        <textarea
+          ref={area}
+          aria-label={label}
+          aria-autocomplete="list"
+          aria-controls={options.length ? listId : undefined}
+          placeholder={placeholder}
+          value={value}
+          rows={1}
+          onChange={(e) => {
+            onChange(e.target.value);
+            setCaret(e.target.selectionStart);
+            setPick(0);
+          }}
+          onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+          onPaste={(e) => {
+            if (!attach || e.clipboardData.files.length === 0) return;
+            e.preventDefault();
+            add([...e.clipboardData.files]);
+          }}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
+            if (options.length > 0) {
+              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                setPick((sel + (e.key === 'ArrowDown' ? 1 : options.length - 1)) % options.length);
+                return;
+              }
+              if ((e.key === 'Enter' || e.key === 'Tab') && token) {
+                e.preventDefault();
+                insertAt(token.start, caret, options[sel].insert);
+                return;
+              }
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                setClosedAt(token?.start);
+                return;
+              }
+            }
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              void submit();
+            }
+          }}
+          className="block min-h-[48px] w-full resize-none bg-transparent px-2 py-[13px] text-body text-secondary placeholder:text-muted focus-visible:outline-hidden"
+        />
+          <div className="flex items-center gap-[4px] px-1 pb-1">
+            {attach && (
+              <>
+                <button type="button" onClick={() => picker.current?.click()} aria-label="Attach files or images" title="Attach files or images" className={ICON_BUTTON}>
+                  <PaperclipIcon />
+                </button>
+                <input
+                  ref={picker}
+                  type="file"
+                  multiple
+                  hidden
+                  accept={ACCEPT}
+                  onChange={(e) => {
+                    add([...(e.target.files ?? [])]);
+                    e.target.value = ''; // the same file can be picked again
+                  }}
+                />
+              </>
+            )}
+            {mentions.length > 0 && (
               <button
                 type="button"
-                // mousedown, not click: the text field must keep the focus
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  insertAt(token.start, caret, o.insert);
+                onClick={() => {
+                  const el = area.current;
+                  insertAt(el?.selectionStart ?? value.length, el?.selectionEnd ?? value.length, '@');
                 }}
-                className={`flex h-4 w-full items-center gap-1 rounded-xs px-1 text-left ${i === sel ? 'bg-primary text-secondary' : 'text-neutral-light hover:bg-primary/60'}`}
+                aria-label="Mention an agent"
+                title="Mention an agent"
+                className={ICON_BUTTON}
               >
-                <span className="flex w-3 shrink-0 justify-center">{o.lead}</span>
-                <span className="min-w-0 flex-1 truncate">{o.label}</span>
-                {o.hint && <span className="text-meta text-muted">{o.hint}</span>}
+                <StateIcon kind="mention" className="size-2" />
               </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {(problem ?? note) && <p role="alert" className="pb-1 text-meta text-muted">{problem ?? note}</p>}
-      <div
-        onDragOver={(e) => {
-          if (!attach || !e.dataTransfer.types.includes('Files')) return;
-          e.preventDefault();
-          setOver(true);
-        }}
-        onDragLeave={() => setOver(false)}
-        onDrop={(e) => {
-          if (!attach) return;
-          e.preventDefault();
-          setOver(false);
-          add([...e.dataTransfer.files]);
-        }}
-        className={`composer-surface @container flex flex-col rounded-lg border bg-sidebar ${over ? 'border-muted' : 'border-neutral-light/15 focus-within:border-neutral-light/40'}`}
-      >
-        {files.length > 0 && <Staged files={files} onRemove={(f) => setFiles(files.filter((x) => x !== f))} />}
-        {/* a narrow composer gives the text its own line above the tools */}
-        <div className="flex items-end gap-0.5 p-1 @max-sm:flex-wrap">
-          {attach && (
-            <>
-              <button type="button" onClick={() => picker.current?.click()} aria-label="Attach files or images" title="Attach files or images" className={ICON_BUTTON}>
-                <PaperclipIcon />
-              </button>
-              <input
-                ref={picker}
-                type="file"
-                multiple
-                hidden
-                accept={ACCEPT}
-                onChange={(e) => {
-                  add([...(e.target.files ?? [])]);
-                  e.target.value = ''; // the same file can be picked again
-                }}
-              />
-            </>
-          )}
-          <EmojiPicker
-            onPick={(emoji) => {
-              const el = area.current;
-              insertAt(el?.selectionStart ?? value.length, el?.selectionEnd ?? value.length, emoji);
-            }}
-          />
-          {tools}
-          <textarea
-            ref={area}
-            aria-label={label}
-            aria-autocomplete="list"
-            aria-controls={options.length ? listId : undefined}
-            placeholder={placeholder}
-            value={value}
-            rows={1}
-            onChange={(e) => {
-              onChange(e.target.value);
-              setCaret(e.target.selectionStart);
-              setPick(0);
-            }}
-            onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-            onPaste={(e) => {
-              if (!attach || e.clipboardData.files.length === 0) return;
-              e.preventDefault();
-              add([...e.clipboardData.files]);
-            }}
-            onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing) return;
-              if (options.length > 0) {
-                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                  e.preventDefault();
-                  setPick((sel + (e.key === 'ArrowDown' ? 1 : options.length - 1)) % options.length);
-                  return;
-                }
-                if ((e.key === 'Enter' || e.key === 'Tab') && token) {
-                  e.preventDefault();
-                  insertAt(token.start, caret, options[sel].insert);
-                  return;
-                }
-                if (e.key === 'Escape') {
-                  e.preventDefault();
-                  setClosedAt(token?.start);
-                  return;
-                }
-              }
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                void submit();
-              }
-            }}
-            className="min-h-4 min-w-0 flex-1 resize-none @max-sm:order-first @max-sm:basis-full bg-transparent px-1 py-[5px] text-body text-neutral-light placeholder:text-muted focus-visible:outline-hidden"
-          />
-          {extra}
-          <button onClick={() => void submit()} disabled={!canSend} aria-label={submitLabel} title={submitLabel} className={submitLabel === 'Send' ? CTA_ICON : CTA}>
-            <SendIcon />
-            {submitLabel !== 'Send' && submitLabel}
-          </button>
+            )}
+            <span aria-hidden className="mx-[4px] h-2 w-px bg-border" />
+            {tools}
+            <span className="flex-1" />
+            {extra}
+            <span aria-hidden className="mr-1 hidden shrink-0 font-mono text-[10.5px] text-muted sm:inline">ENTER ↵</span>
+            <button onClick={() => void submit()} disabled={!canSend} aria-label={submitLabel} title={submitLabel} className={submitLabel === 'Send' ? CTA_ICON : CTA}>
+              <SendIcon />
+              {submitLabel !== 'Send' && submitLabel}
+            </button>
+          </div>
         </div>
       </div>
     </div>

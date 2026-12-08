@@ -36,7 +36,7 @@ export function StatusBar({ state, now, refresh, onNavigate }: { state: UsageSta
     await refresh().finally(() => setRefreshing(false));
   };
   return (
-    <footer className="flex h-4 shrink-0 items-center gap-3 border-t border-divider bg-primary px-2 text-meta text-muted">
+    <footer className="flex h-4 shrink-0 items-center gap-3 border-t border-divider bg-primary px-2 mono text-muted">
       <button
         onClick={onRefresh}
         disabled={refreshing}

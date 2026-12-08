@@ -169,7 +169,7 @@ export function registerIpc({ win, usage, history, statusline, userData, catalog
   });
   // the window buttons are drawn by Windows over the title bar: they follow the theme the renderer resolved
   handle('settings:title-bar', (light) => {
-    win.setTitleBarOverlay(light === true ? { color: '#E9EBEE', symbolColor: '#2C2F36' } : { color: '#0E1013', symbolColor: '#DEE1E6' });
+    win.setTitleBarOverlay(light === true ? { color: '#F6F7F8', symbolColor: '#2C3036' } : { color: '#070809', symbolColor: '#C9CDD3' });
   });
   handle('settings:get-view', () => readView(userData));
   handle('settings:set-view', (v) => {
