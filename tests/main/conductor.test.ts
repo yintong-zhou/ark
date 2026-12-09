@@ -997,6 +997,55 @@ test('the user reply unblocks the phase', async () => {
   expect(thread(id)).toMatchObject({ phase: 'done', status: 'idle' });
 });
 
+test('a message sent while the Head asks about a blocked phase is answered without a second message', async () => {
+  const { id } = await planned();
+  runner.reply('developer', 'v1', 'v2', 'v3', 'Skipped the tests.');
+  runner.reply('code-reviewer', CHANGES('Add tests'), CHANGES('Add more tests'), CHANGES('Still no tests'), PASS);
+  runner.reply('security-reviewer', PASS, PASS, PASS, PASS);
+  await c.startDeveloper(id);
+  await until(() => runner.turns.at(-1)?.agent === MANAGER);
+  c.send(id, 'Skip the tests');
+  runner.reply(MANAGER, ark({ ask: 'The tests are still open. Skip them?' }), 'Done.');
+  await idle();
+  expect(devTurns()).toHaveLength(4);
+  expect(devTurns()[3].text).toContain('[User] Skip the tests');
+  expect(thread(id)).toMatchObject({ phase: 'done', status: 'idle' });
+});
+
+test('a message sent while a review card holds the start is answered once the card is denied', async () => {
+  const easy = ark({ team: [{ agent: 'developer', reason: 'r' }], difficulty: 'easy', builders: ['developer'] });
+  const t = await planned('## Phase 1: Fix\na', easy);
+  const start = c.startDeveloper(t.id);
+  await tick();
+  const card = last(t.id);
+  expect(card).toMatchObject({ kind: 'approval', tool: 'a build without a code review' });
+  c.send(t.id, 'Pick the security reviewer for this');
+  runner.reply(MANAGER, ark({ ask: 'Create a reviewer first?' }));
+  c.answer(t.id, card.seq, false);
+  await expect(start).rejects.toThrow('The build did not start');
+  await idle();
+  expect(runner.turns.at(-1)).toMatchObject({ agent: MANAGER, text: expect.stringContaining('[User] Pick the security reviewer for this') });
+  expect(thread(t.id)).toMatchObject({ phase: 'planning', status: 'waiting' });
+});
+
+test('a builder set to Codex outside Full access stops the start before any worktree is made', async () => {
+  agents = agents.map((a) => (a.id === 'developer' ? { ...a, engine: { kind: 'model', engine: 'codex', model: 'gpt-5' } } : a));
+  const { id } = await planned();
+  await expect(c.startDeveloper(id)).rejects.toThrow('developer runs on Codex, which can build only in Full access');
+  expect(ws.calls.some(([name]) => name === 'addWorktree')).toBe(false);
+  expect(thread(id).phase).toBe('planning');
+});
+
+test('answering a card nothing waits on any more drops it from the pending list', async () => {
+  const t = create(projectId, 'Hi');
+  runner.reply(MANAGER, TEAM);
+  await idle();
+  const seq = last(t.id).seq;
+  store.save({ ...thread(t.id), approvals: [seq] });
+  expect(() => c.answer(t.id, seq, true)).toThrow('This request is no longer pending');
+  expect(thread(t.id).approvals).toEqual([]);
+});
+
 test('red checks after two rounds block on the failed scripts', async () => {
   const { id } = await planned();
   ws.checks = ['lint', 'test'];

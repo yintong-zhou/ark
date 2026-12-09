@@ -95,6 +95,17 @@ test('commitPlan commits only the plan even when another file is already staged'
   expect(git(wt, 'diff', '--cached', '--name-only')).toBe('other.txt');
 });
 
+test('commitPlan commits the plan even when the project ignores docs/', async () => {
+  writeFileSync(join(repo, '.gitignore'), 'docs/\n');
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', 'ignore docs');
+  await workspace.addWorktree(repo, wt, 'ark/demo-1234abcd');
+  mkdirSync(join(wt, 'docs', 'plans'), { recursive: true });
+  writeFileSync(join(wt, 'docs', 'plans', 'p.md'), 'plan');
+  await workspace.commitPlan(wt, 'docs/plans/p.md', 'plan');
+  expect(git(wt, 'show', '--format=', '--name-only', 'HEAD')).toBe('docs/plans/p.md');
+});
+
 test("Ark's own git runs none of the project's hooks", async () => {
   // A hooks folder in the tree (husky-style): pre-commit fails, post-checkout leaves a mark.
   const hooks = join(repo, '.githooks');

@@ -1,4 +1,5 @@
 import type { AgentDef } from './agent-file';
+import { modeOf } from './permissions';
 import { MANAGER, type Control, type ReviewKind, type Roles, type Thread } from './thread';
 
 export type Lookup = (id: string) => AgentDef | undefined;
@@ -43,12 +44,16 @@ export function reviewer(t: Pick<Thread, 'roles'>, kind: ReviewKind): string | u
   return kind === 'code' ? t.roles?.codeReview : t.roles?.securityReview;
 }
 
-export function buildProblem(t: Pick<Thread, 'roles'>, agent: Lookup): string | undefined {
+export function buildProblem(t: Pick<Thread, 'roles' | 'permissionMode' | 'choices'>, agent: Lookup): string | undefined {
   if (!t.roles?.builders.length) return 'No agent on this thread can build. Ask the Head of Staff to pick a builder, or create one in Agents.';
   for (const id of t.roles.builders) {
     const a = agent(id);
     if (!a) return `${id} is no longer in the catalog.`;
     if (a.permissions !== 'build') return `${id} can no longer change files.`;
+    // A builder set to Codex cannot start outside Full access (no pre-execution approvals). A Claude limit choice moves it
+    // to Claude; a Codex one is ignored there (conductor speak), so it falls back to the agent's own setting.
+    const engine = t.choices?.[id]?.engine === 'claude' ? 'claude' : a.engine.kind === 'auto' ? undefined : a.engine.engine;
+    if (engine === 'codex' && modeOf(t) !== 'full') return `${id} runs on Codex, which can build only in Full access. Set it to Claude or Auto in Agents, pick another builder, or switch the thread to Full access.`;
   }
   for (const id of [t.roles.codeReview, t.roles.securityReview]) if (id && !agent(id)) return `${id} is no longer in the catalog.`;
   return undefined;

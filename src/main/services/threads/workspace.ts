@@ -201,9 +201,9 @@ export const workspace = {
     return (await gitOk(dir, ['rev-parse', 'HEAD'])).trim();
   },
 
-  /** Commit only this plan, leaving concurrently staged changes outside the commit. */
+  /** Commit only this plan, leaving concurrently staged changes outside the commit. -f: a project may ignore docs/. */
   async commitPlan(dir: string, path: string, message: string): Promise<string> {
-    await gitOk(dir, ['--literal-pathspecs', 'add', '--', path]);
+    await gitOk(dir, ['--literal-pathspecs', 'add', '-f', '--', path]);
     await gitOk(dir, ['--literal-pathspecs', 'commit', '--only', '-m', message, '--', path]);
     return (await gitOk(dir, ['rev-parse', 'HEAD'])).trim();
   },

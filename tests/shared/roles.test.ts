@@ -54,6 +54,18 @@ test('labels and the roles line', () => {
   expect(reviewer({}, 'code')).toBeUndefined();
 });
 
+test('buildProblem refuses a builder set to Codex outside Full access, unless a limit choice moved it to Claude', () => {
+  const codex: AgentDef = { ...def('cx', 'build'), engine: { kind: 'model', engine: 'codex', model: 'gpt-5' } };
+  const look = (id: string) => (id === 'cx' ? codex : get(id));
+  const roles = { builders: ['cx'] };
+  expect(buildProblem({ roles }, look)).toContain('cx runs on Codex, which can build only in Full access');
+  expect(buildProblem({ roles, permissionMode: 'auto' }, look)).toContain('runs on Codex');
+  expect(buildProblem({ roles, permissionMode: 'full' }, look)).toBeUndefined();
+  expect(buildProblem({ roles, choices: { cx: { engine: 'claude', model: 'sonnet', effort: 'medium' } } }, look)).toBeUndefined();
+  // An auto builder with a Codex choice still runs on Claude outside Full (the choice is ignored there).
+  expect(buildProblem({ roles: { builders: ['dev'] }, choices: { dev: { engine: 'codex', model: 'gpt-5', effort: 'medium' } } }, get)).toBeUndefined();
+});
+
 test('buildProblem says why a build cannot start', () => {
   expect(buildProblem({}, get)).toBe('No agent on this thread can build. Ask the Head of Staff to pick a builder, or create one in Agents.');
   expect(buildProblem({ roles: { builders: [] } }, get)).toContain('No agent on this thread can build');
