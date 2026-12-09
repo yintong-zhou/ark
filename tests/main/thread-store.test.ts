@@ -101,6 +101,17 @@ test('recover clears pending approvals', () => {
   expect(new ThreadStore(root).get(t.id)!.approvals).toBeUndefined();
 });
 
+test('recover clears pending approvals of a waiting thread too, without a note or a status change', () => {
+  const s = new ThreadStore(root);
+  const t = s.create(s.addProject(dir('app')).id, 'T');
+  s.save({ ...t, status: 'waiting', approvals: [4] });
+  s.recover();
+  const r = new ThreadStore(root).get(t.id)!;
+  expect(r.status).toBe('waiting');
+  expect(r.approvals).toBeUndefined();
+  expect(s.messages(t.id)).toEqual([]);
+});
+
 test('threads are listed newest first', () => {
   const s = new ThreadStore(root);
   const p = s.addProject(dir('app'));

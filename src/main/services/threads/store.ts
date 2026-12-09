@@ -209,19 +209,22 @@ export class ThreadStore {
     return file;
   }
 
-  /** After a crash or close: a thread left `running` has no live sessions any more. */
+  /**
+   * After a crash or close: a thread left `running` has no live sessions any more, and no pending approval survives
+   * (their answers live in memory only), whatever the thread's status: a card left pending could never be answered.
+   */
   recover(): void {
     for (const listed of this.threads()) {
       const raw = this.raw(listed.id);
       if (!raw) continue;
       const legacyBuild = raw.phase === 'build' && raw.roles === undefined;
       const t = upgradeThread(raw);
-      if (t.status !== 'running' && !legacyBuild) continue;
+      if (t.status !== 'running' && !legacyBuild && !t.approvals?.length) continue;
       try {
         // note first: if save then fails, the thread stays running and is recovered on the next start
         if (legacyBuild) this.append(t.id, { kind: 'note', text: NOTES.legacyBuild });
         if (t.status === 'running') this.append(t.id, { kind: 'note', text: 'Ark was closed during a turn. Send a message to continue.' });
-        this.save(t.status === 'running' ? { ...t, status: 'idle', speaking: undefined, cursors: {}, approvals: undefined } : t);
+        this.save(t.status === 'running' ? { ...t, status: 'idle', speaking: undefined, cursors: {}, approvals: undefined } : { ...t, approvals: undefined });
       } catch {
         // one unreadable thread must not stop the others (or app start)
       }

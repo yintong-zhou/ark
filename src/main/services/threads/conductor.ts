@@ -251,6 +251,7 @@ export class Conductor {
     if (this.starting.has(threadId)) throw new Error('The developer is already starting');
     this.starting.add(threadId);
     const entryGen = this.generation.get(threadId);
+    const since = store.messages(threadId).at(-1)?.seq ?? 0; // send() only records messages while the build starts
     try {
       // A review waiver covers one cycle: the next one asks again.
       if (prior && t.waived?.length) {
@@ -345,8 +346,27 @@ export class Conductor {
       if (this.generation.get(threadId) !== gen) return this.save({ ...d.thread, status: 'idle', speaking: undefined }, [note]);
       this.save(d.thread, [note]);
       this.goBuild(d.thread, d.step);
+    } catch (e) {
+      // The build did not start (a denied review card...): a message the user wrote meanwhile gets its answer now,
+      // unless a pause or a permission change stopped the start.
+      this.starting.delete(threadId);
+      if (this.generation.get(threadId) === entryGen) this.answerLate(threadId, since);
+      throw e;
     } finally {
       this.starting.delete(threadId);
+    }
+  }
+
+  /** Runs the turn a user message after `since` would have started, if the thread is not running. Never throws. */
+  private answerLate(threadId: string, since: number): void {
+    try {
+      const t = this.thread(threadId);
+      const m = this.deps.store.messages(threadId).find((x) => x.kind === 'user' && x.seq > since);
+      if (m?.kind !== 'user' || t.status === 'running' || t.phase === 'build') return;
+      const d = afterUser(t, mentionOf(m.text, t.team));
+      this.settle(d.thread, d.step, []);
+    } catch {
+      // the start's own error is the one the user sees
     }
   }
 
@@ -366,7 +386,10 @@ export class Conductor {
       return;
     }
     const req = this.pending.get(threadId)?.get(seq);
-    if (!req || !t.approvals?.includes(seq)) throw new Error('This request is no longer pending');
+    if (!req || !t.approvals?.includes(seq)) {
+      if (t.approvals?.includes(seq)) this.setApprovals(threadId, drop, []); // nothing waits on it: the card shows as expired
+      throw new Error('This request is no longer pending');
+    }
     this.pending.get(threadId)!.delete(seq);
     try {
       this.deps.runner.answer(req.chatId, req.id, allow);
@@ -949,7 +972,10 @@ export class Conductor {
         } catch (e) {
           const current = this.thread(id);
           if (modeOf(current) !== modeOf(t)) return;
-          this.save({ ...current, status: 'waiting', speaking: undefined }, [store.append(id, { kind: 'note', text: `The automatic build could not start: ${e instanceof Error ? e.message : String(e)}` })]);
+          const note = store.append(id, { kind: 'note', text: `The automatic build could not start: ${e instanceof Error ? e.message : String(e)}` });
+          // A message sent during the start may already have a turn running (answerLate): keep it.
+          if (current.status === 'running') this.emit(current, [note]);
+          else this.save({ ...current, status: 'waiting', speaking: undefined }, [note]);
         }
       }
     } catch (e) {
@@ -979,7 +1005,7 @@ export class Conductor {
             if (control?.kind !== 'roles') return 'ark block: name the build roles or ask the user';
             const error = checkRoles(control.roles, t.roles, agents.map((a) => a.id), (key) => catalog.get(key));
             if (error) return error;
-            return buildProblem({ roles: { builders: [], ...t.roles, ...control.roles } }, (key) => catalog.get(key));
+            return buildProblem({ ...t, roles: { builders: [], ...t.roles, ...control.roles } }, (key) => catalog.get(key));
           },
         });
         if (!r || !live()) return;
@@ -1038,6 +1064,7 @@ export class Conductor {
       await this.askProjectCode(t, ws.checkCommands(dir));
     };
     let asker: string | undefined;
+    let spoke: string | undefined; // the agent whose turn just ended, when that turn can end in a wait
     if (step.do !== 'wait' && step.do !== 'finish') turn(undefined);
     try {
       for (;;) {
@@ -1048,6 +1075,18 @@ export class Conductor {
           if (unread?.kind === 'user') {
             const d = afterUser(t, mentionOf(unread.text, t.team));
             return this.settle(d.thread, d.step, []);
+          }
+        }
+        // A user message sent during the turn that ends in a wait (a blocked phase's question, a review that stayed
+        // invalid) came after its input: it is answered now, as if sent after the wait. Once: no second check.
+        if (step.do === 'wait' && spoke) {
+          const from = t.cursors[spoke] ?? 0;
+          spoke = undefined;
+          if (store.messages(id).some((m) => m.kind === 'user' && m.seq > from)) {
+            ({ thread: t, step } = afterBuildUser(t));
+            asker = undefined;
+            if (step.do !== 'wait') turn(undefined);
+            continue;
           }
         }
         if (step.do === 'wait' || step.do === 'finish') {
@@ -1088,6 +1127,7 @@ export class Conductor {
           if (!r) return;
           this.dropSession(id, agent);
           t = r.t;
+          spoke = agent;
           turn(undefined); // the next diff or head is Ark's own work: a git failure is not the reviewer's
           ({ thread: t, step } = afterReview(t, step.who, r.control, r.error, this.unreadByDeveloper(t) !== undefined));
           if ((step.do === 'develop' || step.do === 'summary') && p.builder) this.dropSession(id, p.builder);
@@ -1118,6 +1158,7 @@ export class Conductor {
           turn(MANAGER);
           const r = await this.speak(t, MANAGER, gen, { note, ...(step.do === 'summary' && { until: t.build!.summaryAt }) });
           if (!r) return;
+          spoke = MANAGER;
           asker = MANAGER; // a blocked phase waits on the manager's question
           ({ thread: t, step } = afterManager(r.t));
           continue;
