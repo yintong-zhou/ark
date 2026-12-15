@@ -708,15 +708,15 @@ const PASS = ark({ review: 'pass' });
 const CHANGES = (...findings: string[]) => ark({ review: 'changes', findings });
 
 /** A planning thread whose planner just wrote the plan: the thread waits on the plan card. */
-async function planned(plan = PLAN, teamBlock = BUILD_TEAM) {
+async function planned(plan = PLAN, teamBlock = BUILD_TEAM, requirements?: import('@shared/execution').RequirementInput[], request = 'Build a landing page') {
   runner.reply(MANAGER, teamBlock);
-  const t = create(projectId, 'Build a landing page');
+  const t = create(projectId, request);
   await idle();
   const proposal = last(t.id);
   if (proposal.kind !== 'agent' || proposal.control?.kind !== 'team') throw new Error('missing team');
   const roles = proposal.control.roles;
   const planner = roles?.planner ?? roles?.builders[0] ?? 'planner';
-  runner.reply(planner, ark({ plan: true }, plan));
+  runner.reply(planner, ark({ plan: true, requirements }, plan));
   c.approveTeam(t.id, proposal.control.picks.map((p) => p.agent));
   if (proposal.control.difficulty !== 'easy') runner.reply(MANAGER, ark({ next: planner }));
   await idle();
@@ -739,6 +739,225 @@ async function allowProjectCode(id: string, allow = true) {
   c.answer(id, pendingConsent(id)!.seq, allow);
 }
 const devCodes = () => runner.codes.filter((x) => x.id === 'developer').map((x) => x.projectCode);
+
+const buildProof = {
+  id: 'build', title: 'Build application', phase: 1, priority: 2, dependsOn: [],
+  expected: 'A successful build', proof: 'check' as const, check: 'build',
+};
+const csvProof = {
+  id: 'csv', title: 'Keep filtered rows only', phase: 1, priority: 1, dependsOn: [],
+  expected: 'Exclude filtered rows', proof: 'review' as const,
+};
+const csvPass = ark({ review: 'pass', verified: [{ id: 'csv', detail: 'The fixture excludes hidden rows.' }] });
+
+test('CSV recovery keeps the filters verified while the mandatory build is missing, then resumes without a write', async () => {
+  const { id } = await planned(PLAN, BUILD_TEAM, [csvProof, buildProof], 'Correggi il CSV, mantieni i filtri e verifica la build');
+  // Unlike the legacy fixture, each simulated correction changes HEAD.
+  const commit = ws.commitAll;
+  ws.commitAll = async (dir, message) => (ws.headResult = await commit(dir, message));
+  ws.checks = ['test'];
+  const red = [{ script: 'test', ok: false, tail: 'Expected filtered rows' }];
+  ws.results.push(red, red, [{ script: 'test', ok: true, tail: '' }]);
+  runner.reply('developer', 'CSV', 'Format fixed', 'Filters fixed');
+  runner.reply(MANAGER, 'Inspect the collection behind the exporter.');
+  runner.reply('code-reviewer', csvPass, csvPass);
+  runner.reply('security-reviewer', PASS, PASS);
+  await c.startDeveloper(id);
+  await allowProjectCode(id);
+  await idle();
+  const partial = thread(id).build!.execution!;
+  expect(partial.outcome).toBe('partial');
+  expect(partial.requirements.map((r) => r.status)).toEqual(['verified', 'blocked']);
+  expect(devTurns()[2].text).toContain('different root cause');
+  expect(devTurns()[2].text).toContain('Inspect the collection behind the exporter.');
+  expect(partial.attempts.filter((a) => a.kind === 'replan')).toHaveLength(1);
+  expect(thread(id).build!.phases[0].checkResults).toContainEqual(expect.objectContaining({ script: 'build', outcome: 'unavailable' }));
+  await expect(c.execution(id, 'confirm', 'build')).rejects.toThrow();
+  ws.checks.push('build');
+  runner.reply(MANAGER, 'Complete');
+  await c.execution(id, 'resume');
+  await idle();
+  const e = thread(id).build!.execution!;
+  expect(e.outcome).toBe('completed');
+  expect(e.requirements[1].evidence).toMatchObject({ source: 'check', revision: ws.headResult });
+  expect(e.budget.used).toBeGreaterThan(partial.budget.used);
+  expect(devTurns()).toHaveLength(3);
+  expect(e.attempts.every((a) => a.outcome !== 'running')).toBe(true);
+});
+
+test('legacy plan still enforces an explicit build request when the user denies project code', async () => {
+  const { id } = await planned(PLAN, BUILD_TEAM, undefined, 'Please verify the build');
+  ws.checks = ['build'];
+  runner.reply('developer', 'Looks fine');
+  runner.reply('code-reviewer', PASS);
+  runner.reply('security-reviewer', PASS);
+  await c.startDeveloper(id);
+  await allowProjectCode(id, false);
+  await idle();
+  expect(thread(id).build?.execution?.outcome).toBe('partial');
+  expect(thread(id).build?.phases[0].checkResults?.[0].outcome).toBe('denied');
+  expect(ws.calls.some(([op]) => op === 'runChecks')).toBe(false);
+  await c.execution(id, 'cancel');
+  expect(thread(id).build?.execution?.outcome).toBe('cancelled');
+  await expect(c.execution(id, 'resume')).rejects.toThrow();
+});
+
+test('manual evidence survives restart and cannot be accepted for a different HEAD', async () => {
+  const { id } = await planned(PLAN, BUILD_TEAM, [{ ...csvProof, proof: 'manual' }]);
+  runner.reply('developer', 'Please inspect the CSV.');
+  runner.reply('code-reviewer', PASS);
+  runner.reply('security-reviewer', PASS);
+  await c.startDeveloper(id);
+  await idle();
+  const first = ws.headResult;
+  c.stopAll();
+  store.recover();
+  c = new Conductor({ head: () => HEAD, store, catalog, runner, workspace: ws, worktrees, windows: () => undefined });
+  ws.headResult = 'new';
+  await expect(c.execution(id, 'confirm', 'csv')).rejects.toThrow(/revision changed/);
+  ws.headResult = first;
+  runner.reply(MANAGER, 'Confirmed');
+  await c.execution(id, 'confirm', 'csv');
+  await idle();
+  expect(thread(id).build!.execution!.requirements[0].evidence).toMatchObject({ source: 'user', revision: first });
+  expect(thread(id).phase).toBe('done');
+});
+
+test('a late change during the summary cannot publish stale success', async () => {
+  const { id } = await planned(PLAN, BUILD_TEAM, [csvProof]);
+  runner.reply('developer', 'Done');
+  runner.reply('code-reviewer', csvPass);
+  runner.reply('security-reviewer', PASS);
+  await c.startDeveloper(id);
+  await until(() => runner.turns.at(-1)?.agent === MANAGER);
+  ws.headResult = 'changed';
+  runner.reply(MANAGER, 'Success on stale revision');
+  await idle();
+  expect(thread(id).build?.execution?.outcome).toBe('partial');
+  expect(store.messages(id).some((m) => m.kind === 'agent' && m.text === 'Success on stale revision')).toBe(false);
+  runner.reply('code-reviewer', csvPass);
+  runner.reply('security-reviewer', PASS);
+  runner.reply(MANAGER, 'Verified on the new revision');
+  await c.execution(id, 'resume');
+  await idle();
+  expect(thread(id).build?.execution).toMatchObject({ outcome: 'completed', reviewedRevision: 'changed' });
+  expect(devTurns()).toHaveLength(1);
+});
+
+test('a consultation has its own read-only session, returns to the builder and shares the step budget', async () => {
+  const { id } = await planned(PLAN, BUILD_TEAM, [csvProof]);
+  runner.reply('developer', ark({ delegate: { agent: 'frontend', mode: 'consult', task: 'Check the filter', requirements: ['csv'] } }), 'Done');
+  runner.reply('frontend', 'Filter the source first');
+  runner.reply('code-reviewer', csvPass);
+  runner.reply('security-reviewer', PASS);
+  runner.reply(MANAGER, 'Complete');
+  await c.startDeveloper(id);
+  await idle();
+  const e = thread(id).build!.execution!;
+  expect(e.outcome).toBe('completed');
+  expect(e.budget.used).toBe(7);
+  expect(e.delegations[1]).toMatchObject({ mode: 'consult', to: 'frontend', status: 'done' });
+  expect(runner.starts.find((a) => a.id === 'frontend')?.permissions).toBe('read-only');
+  expect(devTurns()[1].text).toContain('Filter the source first');
+});
+
+test('an updated user request realigns evidence before a new verification', async () => {
+  const { id } = await planned(PLAN, BUILD_TEAM, [csvProof]);
+  await c.startDeveloper(id);
+  await until(() => devTurns().length === 1);
+  c.send(id, 'Verify the build, too.');
+  runner.reply('developer', 'Initial change', 'Added test');
+  runner.reply(MANAGER, ark({ align: [csvProof, buildProof] }));
+  runner.reply('code-reviewer', csvPass);
+  runner.reply('security-reviewer', PASS);
+  await idle();
+  const e = thread(id).build!.execution!;
+  expect(e.attempts.map((a) => a.kind)).toEqual(['develop', 'replan', 'develop', 'verify', 'review', 'review']);
+  expect(e.requirements[1].status).toBe('blocked');
+  expect(e.outcome).toBe('partial');
+});
+
+test('an exhausted shared budget stops before dispatch and only the user may extend it', async () => {
+  const { id } = await planned(PLAN, BUILD_TEAM, [csvProof]);
+  await c.startDeveloper(id);
+  await until(() => devTurns().length === 1);
+  await c.pause(id);
+  const t = thread(id);
+  const e = t.build!.execution!;
+  expect(e.uncertainWrite).toBe(true);
+  e.budget.limit = e.budget.used;
+  store.save(t);
+  await expect(c.execution(id, 'resume')).rejects.toThrow(/budget/);
+  await c.execution(id, 'extend');
+  expect(thread(id).build!.execution!.budget.limit).toBe(21);
+  await expect(c.execution(id, 'extend')).rejects.toThrow();
+  runner.reply('developer', 'Reviewed previous changes');
+  runner.reply('code-reviewer', csvPass);
+  runner.reply('security-reviewer', PASS);
+  runner.reply(MANAGER, 'Done');
+  await c.execution(id, 'resume');
+  await idle();
+  expect(thread(id).build!.execution!.outcome).toBe('completed');
+});
+
+test('a later phase cannot write until its prerequisite has real evidence', async () => {
+  const { id } = await planned(PLAN2, BUILD_TEAM, [buildProof, { ...csvProof, phase: 2, dependsOn: ['build'] }]);
+  runner.reply('developer', 'Initial phase', 'Dependent changes');
+  runner.reply('code-reviewer', PASS, PASS, csvPass);
+  runner.reply('security-reviewer', PASS, PASS, PASS);
+  runner.reply(MANAGER, 'Complete');
+  await c.startDeveloper(id);
+  await idle();
+  expect(thread(id).build?.execution?.outcome).toBe('partial');
+  expect(devTurns()).toHaveLength(1);
+  ws.checks = ['build'];
+  await c.execution(id, 'resume');
+  await allowProjectCode(id);
+  await idle();
+  expect(devTurns()).toHaveLength(2);
+  expect(thread(id).phase).toBe('done');
+});
+
+test('denied effects are not proposed again with a different description or shell', async () => {
+  const { id, devChat } = await developing();
+  const request = { engine: 'claude' as const, tool: 'Bash', cwd: thread(id).build!.worktree, input: { command: 'npm ci', description: 'Setup' } };
+  runner.emit(devChat, { type: 'approval', id: 'one', tool: 'Bash', detail: 'npm ci', request });
+  c.answer(id, thread(id).approvals![0], false);
+  runner.emit(devChat, { type: 'approval', id: 'two', tool: 'PowerShell', detail: 'npm ci', request: { ...request, tool: 'PowerShell', input: { description: 'Retry', command: 'npm.cmd ci' } } });
+  expect(thread(id).approvals).toEqual([]);
+  expect(runner.answers.at(-1)).toEqual([devChat, 'two', false]);
+});
+
+test('a user exclusion filters automatic checks and the developer instructions', async () => {
+  const { id } = await planned(PLAN, BUILD_TEAM, [csvProof], 'Keep the filters. Non eseguire npm run build.');
+  ws.checks = ['build', 'test'];
+  runner.reply('developer', 'Done');
+  runner.reply('code-reviewer', csvPass);
+  runner.reply('security-reviewer', PASS);
+  runner.reply(MANAGER, 'Done');
+  await c.startDeveloper(id);
+  await allowProjectCode(id);
+  await idle();
+  expect(ws.calls.filter(([op]) => op === 'runChecks')).toEqual([['runChecks', thread(id).build!.worktree, ['test']]]);
+  expect(devTurns()[0].text).toContain('from the worktree root: npm run test.');
+});
+
+test('unknown model price blocks a paid turn until the user removes the spending limit', async () => {
+  const { id } = await planned(PLAN, BUILD_TEAM, [csvProof]);
+  await expect(c.startDeveloper(id, -1)).rejects.toThrow();
+  await c.startDeveloper(id, 1);
+  await idle();
+  expect(devTurns()).toHaveLength(0);
+  expect(thread(id).build!.execution!.blocker?.reason).toMatch(/price/);
+  await c.execution(id, 'remove-cost-limit');
+  runner.reply('developer', 'Done');
+  runner.reply('code-reviewer', csvPass);
+  runner.reply('security-reviewer', PASS);
+  runner.reply(MANAGER, 'Done');
+  await c.execution(id, 'resume');
+  await idle();
+  expect(thread(id).phase).toBe('done');
+});
 
 test('new sessions default to Auto and progress from team to finished build without manual gates', async () => {
   runner.reply(MANAGER, BUILD_TEAM, ark({ next: 'planner' }), 'Done.');
@@ -1200,7 +1419,7 @@ test('a message during a running build turn does not redirect the turn', async (
   expect(devTurns()[1].text).toContain('[User] Use tabs, please');
 });
 
-test('the developer stopping marks the thread in error; a message resumes the phase in a fresh session', async () => {
+test('a stopped developer needs an explicit reconciliation before a fresh session, even on an unstructured plan', async () => {
   const { id, devChat } = await developing();
   runner.reply('developer', new Error('timed out'));
   await idle();
@@ -1209,6 +1428,8 @@ test('the developer stopping marks the thread in error; a message resumes the ph
   expect(runner.stopped).toContain(devChat);
   runner.reply('developer', 'Back on it.');
   c.send(id, 'Try again');
+  expect(devTurns()).toHaveLength(1);
+  await c.execution(id, 'resume');
   await until(() => devTurns().length === 2);
   const retry = devTurns()[1];
   expect(retry.chatId).not.toBe(devChat);
@@ -2267,6 +2488,7 @@ test('changing the active builder expires its approvals and stops only that sess
   expect(thread(id)).toMatchObject({ status: 'idle', approvals: [], permissionMode: 'auto' });
   expect(() => c.answer(id, seq, true)).toThrow('no longer pending');
   c.send(id, 'Continue');
+  await c.execution(id, 'resume');
   await until(() => devTurns().length === 2);
   expect(runner.codes.at(-1)?.mode).toBe('ask');
   const cwd = thread(id).build!.worktree;

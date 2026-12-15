@@ -8,6 +8,11 @@ export type Progress = { done: number; total: number; pct: number; label: string
  * cards count, with the one in progress as half. A finished build with no board is complete. Nothing to measure: none.
  */
 export function threadProgress(t: Thread): Progress | undefined {
+  const requirements = t.phase === 'build' || t.phase === 'done' ? t.build?.execution?.requirements.filter((r) => r.status !== 'superseded') : undefined;
+  if (requirements?.length) {
+    const done = requirements.filter((r) => r.status === 'verified').length;
+    return { done, total: requirements.length, pct: Math.round(100 * done / requirements.length), label: `${done} of ${requirements.length} requirements verified` };
+  }
   const phases = t.phase === 'build' ? cyclePhases(t.build, t.build?.cycle) : undefined;
   if (phases?.length) {
     const done = phases.filter((p) => p.step === 'done').length;

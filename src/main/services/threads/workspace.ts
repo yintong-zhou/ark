@@ -20,6 +20,10 @@ const SUB_CHECK = /^npm --prefix (\w[\w.-]*) run (typecheck|lint|test|build)$/;
 const PY_CHECKS = ['ruff check .', 'python -m pytest -q'] as const;
 const MAX_SUBDIRS = 8;
 
+/** Whether a check name is in the runner's fixed command set. */
+export const isProjectCheck = (script: string): boolean =>
+  script === script.trim() && (CHECK_SCRIPTS.some((s) => s === script) || SUB_CHECK.test(script) || PY_CHECKS.some((s) => s === script));
+
 const read = (file: string) => {
   try {
     return readFileSync(file, 'utf8');
@@ -98,7 +102,7 @@ function git(dir: string, args: string[], timeoutMs = 60_000): Promise<Out> {
       'git',
       ['-c', `core.hooksPath=${NO_HOOKS}`, '-c', 'core.fsmonitor=false', '-C', dir, ...args],
       { windowsHide: true, encoding: 'utf8', maxBuffer: MAX_BUFFER, timeout: timeoutMs },
-      (err, stdout, stderr) => resolve({ ok: !err, stdout, stderr }),
+      (err, stdout, stderr) => resolve({ ok: !err, stdout, stderr: err?.killed ? 'Git read timed out or exceeded its output limit.' : stderr }),
     );
   });
 }

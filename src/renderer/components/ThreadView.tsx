@@ -23,6 +23,7 @@ import { modeOf } from '@shared/permissions';
 import { canResumeOnCodex } from '@shared/roles';
 import { PermissionSelect } from './PermissionSelect';
 import { ThreadGit } from './ThreadGit';
+import { ExecutionPanel } from './ExecutionPanel';
 
 type Props = {
   thread: Thread;
@@ -99,12 +100,15 @@ export function ThreadView({ thread, messages, agents, tags, onTag, onLink }: Pr
   };
 
   const progress = threadProgress(thread);
-  const status = thread.waitingOn
+  const cancelled = thread.phase === 'done' && thread.build?.execution?.outcome === 'cancelled';
+  const status = cancelled ? 'Build cancelled. Worktree retained.'
+    : thread.phase === 'build' && thread.build?.execution?.uncertainWrite ? 'Inspect the interrupted operation before resuming'
+    : thread.waitingOn
     ? `${name(thread.waitingOn)} is waiting for you`
     : thread.status === 'error' ? 'Something went wrong. Send a message to continue'
     : thread.status === 'idle' && thread.phase !== 'done' ? 'Paused. Send a message to continue' : AT_REST[thread.phase];
   const tone = thread.status === 'error' || thread.waitingOn ? 'warn' : 'idle';
-  const chip = thread.status === 'error' ? `${PHASE[thread.phase]} interrupted` : thread.waitingOn ? 'Your turn' : PHASE[thread.phase];
+  const chip = cancelled ? 'Cancelled' : thread.status === 'error' ? `${PHASE[thread.phase]} interrupted` : thread.waitingOn ? 'Your turn' : PHASE[thread.phase];
 
   // Only these kinds are drawn, so a kind added later stays hidden until it gets a card. A reaction sits under its
   // message and a decision shows on its approval card.
@@ -137,7 +141,7 @@ export function ThreadView({ thread, messages, agents, tags, onTag, onLink }: Pr
         {progress && (
           <div className="flex items-center gap-[14px]">
             <div className="min-w-0 flex-1"><Segments total={progress.total} pct={progress.pct} label={`Thread progress: ${progress.label}`} /></div>
-            <span className="shrink-0 whitespace-nowrap font-mono text-[11px] text-text-2">{/task/.test(progress.label) ? 'TASKS' : 'BUILT'} {progress.done}/{progress.total} · {progress.pct}%</span>
+            <span className="shrink-0 whitespace-nowrap font-mono text-[11px] text-text-2">{/requirement/.test(progress.label) ? 'VERIFIED' : /task/.test(progress.label) ? 'TASKS' : 'BUILT'} {progress.done}/{progress.total} · {progress.pct}%</span>
           </div>
         )}
       </header>
@@ -152,7 +156,7 @@ export function ThreadView({ thread, messages, agents, tags, onTag, onLink }: Pr
               const phase = phases?.[m.index];
               return phase && (
                 <motion.li key={m.seq} {...arrives(m)} className="mt-[26px] pl-[46px] first:mt-0">
-                  <PhaseCard phase={phase} index={m.index} total={phases.length} builder={phase.builder ? ((p) => (p.role ? `${p.alias} · ${p.role}` : p.alias))(nameParts(name(phase.builder), agents.find((a) => a.id === phase.builder))) : undefined} reviews={cycleReviews(thread.build, m.cycle)} />
+                  <PhaseCard phase={phase} index={m.index} total={phases.length} builder={phase.builder ? ((p) => (p.role ? `${p.alias} · ${p.role}` : p.alias))(nameParts(name(phase.builder), agents.find((a) => a.id === phase.builder))) : undefined} reviews={cycleReviews(thread.build, m.cycle)} execution={(m.cycle ?? 1) === (thread.build?.cycle ?? 1) ? thread.build?.execution : thread.build?.previous?.[(m.cycle ?? 1) - 1]?.execution} />
                 </motion.li>
               );
             }
@@ -226,12 +230,12 @@ export function ThreadView({ thread, messages, agents, tags, onTag, onLink }: Pr
                     </div>
                   )}
                   {m.kind === 'agent' && m.control?.kind === 'plan' ? (
-                    <PlanCard onLink={onLink} text={m.text} active={mine} pending={inflight > 0} name={name} roles={thread.roles} start={() => run(() => window.ark.threads.startDeveloper(thread.id))} />
+                    <PlanCard onLink={onLink} text={m.text} active={mine} pending={inflight > 0} name={name} roles={thread.roles} requirements={m.control.requirements} ask={modeOf(thread) === 'ask'} start={(maxUsd) => { void run(() => window.ark.threads.startDeveloper(thread.id, maxUsd)); }} />
                   ) : (
                     m.text && <Body text={m.text} agents={agents} onTag={onTag} onLink={onLink} />
                   )}
                   {m.kind === 'user' && m.attachments && <Sent threadId={thread.id} list={m.attachments} />}
-                  {m.kind === 'agent' && m.control?.kind === 'git' && mine && <ThreadGit thread={thread} onProblem={setProblem} requested={m.control.action} />}
+                  {!cancelled && m.kind === 'agent' && m.control?.kind === 'git' && mine && <ThreadGit thread={thread} onProblem={setProblem} requested={m.control.action} />}
                   {m.kind === 'agent' && m.control && (
                     <Cards
                       control={m.control}
@@ -259,12 +263,13 @@ export function ThreadView({ thread, messages, agents, tags, onTag, onLink }: Pr
           })}
         </ol>
         {notes.length > 0 && <SystemLog notes={notes} failed={thread.status === 'error'} />}
+        <ExecutionPanel thread={thread} pending={inflight > 0} action={(kind, id) => { void run(() => window.ark.threads.execution(thread.id, kind, id)); }} />
         <div ref={end} />
        </div>
       </div>}
 
       {/* The branch's final Git actions, once a build finished; a new cycle shows them blocked. */}
-      {thread.build && !thread.build.removed && (thread.phase === 'done' || thread.phase === 'planning') && <ThreadGit thread={thread} onProblem={setProblem} />}
+      {thread.build && !thread.build.removed && thread.build.execution?.outcome !== 'cancelled' && (thread.phase === 'done' || thread.phase === 'planning') && <ThreadGit thread={thread} onProblem={setProblem} />}
       <Composer
         label="Message the thread"
         placeholder="Message the team"

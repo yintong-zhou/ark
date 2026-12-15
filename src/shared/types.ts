@@ -150,7 +150,8 @@ export interface ArkApi {
     attachment(id: string, file: string): Promise<ImageInput>;
     approveTeam(id: string, agentIds: string[]): Promise<void>;
     react(id: string, seq: number, emoji: Reaction): Promise<void>;
-    startDeveloper(id: string): Promise<void>;
+    startDeveloper(id: string, maxUsd?: number): Promise<void>;
+    execution(id: string, action: 'confirm' | 'extend' | 'resume' | 'cancel' | 'remove-cost-limit', requirementId?: string): Promise<void>;
     /** Allows or denies a pending approval card. */
     answer(id: string, seq: number, allow: boolean): Promise<void>;
     pause(id: string): Promise<void>;

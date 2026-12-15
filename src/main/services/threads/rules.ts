@@ -92,7 +92,10 @@ export function afterUser(t: Thread, mention: string | undefined): Decision {
   if (t.phase === 'planning') return { thread, step: { do: 'turn', agent: mention ?? t.waitingOn ?? MANAGER } };
   if (t.phase === 'done') {
     const agent = mention ?? t.waitingOn ?? MANAGER;
-    return { thread, step: { do: 'turn', agent, ...(agent === MANAGER && { note: NOTES.followUp }) } };
+    const note = t.build?.execution?.outcome === 'cancelled'
+      ? 'The user cancelled this build. Do not claim it finished or offer a final Git action. Answer questions or plan a fresh cycle when asked.'
+      : NOTES.followUp;
+    return { thread, step: { do: 'turn', agent, ...(agent === MANAGER && { note }) } };
   }
   return { thread, step: { do: 'idle' } };
 }

@@ -10,7 +10,7 @@ import { agentId, type AgentDef, type EngineId, type Permissions } from '@shared
 import type { ArkAction, ThreadActivity } from '@shared/activity';
 import type { ImageInput, Upload } from '@shared/attachments';
 import {
-  BUILD_TURN_MS, MANAGER,
+  BUILD_TURN_MS, MANAGER, REVIEW_ROUNDS,
   type BoardOp, type Build, type Control, type Level, type NewMessage, type Reaction, type ReviewKind, type Thread, type ThreadMessage, type ThreadUpdate,
 } from '@shared/thread';
 import { applyBoard, canEditBoard, stamp, syncPhaseCards, TASK_MAX, taskBoardText, taskInput } from '@shared/tasks';
@@ -33,6 +33,13 @@ import { afterReply, afterUser, approveTeam, mentionOf, needsHandoff, type Step 
 import type { ThreadStore } from './store';
 import { branchName, setupHints, type CheckResult, type Workspace } from './workspace';
 import { resolveInside } from '../files/guard';
+import { advanceReviewedPhase, finalProofGate } from './build-rules';
+import { buildExcluded, excludedBuilds, planRequirements, validateRequirements } from './requirements';
+import { alignRequirements, checkRecords, cleanRevision, confirmManual, newExecution, openRequirements, proofReport, recordChecks, recordReview, updateExecution } from './evidence';
+import { beginAction, chooseFocus, endAction, ExecutionBlocked, executionContext, interruptExecution, orderedChecks, phaseRequirements, type Action } from './execution';
+import { chargeUsage } from './execution-budget';
+import { classifyFailure, fingerprint, retryDelayMs } from './recovery';
+import { selectAction } from './decision-engine';
 
 export type ConductorDeps = {
   store: ThreadStore;
@@ -50,6 +57,7 @@ export type ConductorDeps = {
 
 /** How speak() runs a turn. */
 type Speak = {
+  action?: Action;
   /**
    * A build session: the build protocol, in `cwd`. A fresh one gets `lead`, then the transcript after
    * `since` (none when undefined); a live one gets the transcript it has not seen. No handoff.
@@ -80,7 +88,7 @@ export class Conductor {
   private readonly sessions = new Map<string, Map<string, string>>(); // threadId -> agentId -> chatId
   private readonly engines = new Map<string, EngineId>(); // chatId -> the engine that runs it
   private readonly tiers = new Map<string, Level>(); // chatId -> the tier it runs at (its level, unless the model is locked)
-  private readonly pending = new Map<string, Map<number, { chatId: string; id: string }>>(); // threadId -> approval seq -> engine request
+  private readonly pending = new Map<string, Map<number, { chatId: string; id: string; effect: string }>>();
   // threadId -> the pending project code card; in memory only, so after a restart the card shows as expired and is asked again.
   private readonly consent = new Map<string, { seq: number; done: (allow: boolean | undefined) => void; kind?: ReviewKind }>();
   private readonly checks = new Map<string, { ac: AbortController; done: Promise<unknown> }>(); // threadId -> its running checks
@@ -150,6 +158,11 @@ export class Conductor {
         void this.runLegacy(t, this.nextGen(t.id));
         return;
       }
+      if (t.build?.execution?.uncertainWrite) {
+        this.save({ ...t, status: 'waiting' }, [m, this.deps.store.append(threadId, { kind: 'note', text: 'Check the interrupted operation and use Resume before any further writes.' })]);
+        return;
+      }
+      if (t.build?.execution) t = updateExecution(t, { pendingQuestion: undefined });
       const d = afterBuildUser(t);
       this.save(d.thread, [m]);
       return this.goBuild(d.thread, d.step);
@@ -157,6 +170,75 @@ export class Conductor {
     // Team and planning; after a build, the Head of Staff answers follow-ups (read-only, in the project).
     const d = afterUser(t, mentionOf(text, t.team));
     this.settle(d.thread, d.step, [m]);
+  }
+
+  /** A UI confirmation can attest to manual criteria only. */
+  async execution(id: string, action: unknown, requirementId?: unknown): Promise<void> {
+    let t = this.thread(id);
+    const b = t.build;
+    const e = b?.execution;
+    if (!b || t.phase !== 'build' || !e || t.status === 'running' || this.starting.has(id) || e.outcome === 'cancelled') {
+      throw new Error('No paused build is available');
+    }
+    const note = (text: string) => this.deps.store.append(id, { kind: 'note', text });
+    if (action === 'cancel') {
+      this.halt(t);
+      for (const agent of t.team) this.dropSession(id, agent);
+      this.save(updateExecution({ ...t, phase: 'done', status: 'idle', waitingOn: undefined, limitCard: undefined },
+        { outcome: 'cancelled', pendingQuestion: undefined, blocker: undefined }), [note('Build cancelled. Worktree retained.')]);
+      return;
+    }
+    if (b.removed || t.limitCard || e.pendingQuestion || buildProblem(t, (key) => this.deps.catalog.get(key))) throw new Error('Resolve the pending build decision first.');
+    if (action === 'extend') {
+      if (e.budget.used < e.budget.limit) throw new Error('The step budget has not been reached');
+      this.save(updateExecution(t, { budget: { ...e.budget, limit: e.budget.limit + 20 } }), [note('Step budget extended by 20.')]);
+      return;
+    }
+    if (action === 'remove-cost-limit' && e.budget.maxUsd !== undefined) {
+      this.save(updateExecution(t, { budget: { ...e.budget, maxUsd: undefined } }), [note('User removed the estimated cost limit.')]);
+      return;
+    }
+    if (action !== 'resume' && action !== 'confirm') throw new Error('Unknown build action');
+    const ws = this.deps.workspace;
+    if (!existsSync(b.worktree) || !await ws.isRepoRoot(b.worktree) || await ws.branch(b.worktree) !== b.branch) throw new Error('Restore the original worktree and branch first.');
+    const revision = await cleanRevision(ws, b.worktree);
+    const current = this.thread(id);
+    if (current.phase !== 'build' || current.status === 'running' || current.build?.removed ||
+      JSON.stringify(current.build?.execution) !== JSON.stringify(e) || this.starting.has(id)) throw new Error('Build changed while resuming');
+    t = current;
+    if (action === 'confirm') {
+      if (typeof requirementId !== 'string' || !revision || revision !== e.revision || e.reviewedRevision !== revision ||
+          !e.requirements.some((r) => r.id === requirementId && !r.evidence && r.proof === 'manual' && r.status === 'blocked')) {
+        throw new Error('The manual requirement is unavailable or the revision changed. Resume to verify again.');
+      }
+      const m = note(`User confirmed ${requirementId} on ${revision.slice(0, 7)}.`);
+      t = updateExecution(t, { requirements: confirmManual(e, requirementId, m.seq) });
+      const gate = advanceReviewedPhase(t);
+      this.save(gate.thread, [m]);
+      if (gate.step.do !== 'wait') this.goBuild(gate.thread, gate.step);
+      return;
+    }
+    if (e.budget.used >= e.budget.limit) throw new Error('Extend the step budget before resuming.');
+    if (e.outcome !== 'partial' && e.outcome !== 'blocked') throw new Error('No blocked work to resume');
+    if (!revision && !e.uncertainWrite) throw new Error('Inspect the uncommitted changes before continuing.');
+    const same = revision && revision === e.reviewedRevision;
+    const updated = updateExecution(t, { outcome: 'running', blocker: undefined, uncertainWrite: false, resumeCount: (e.resumeCount ?? 0) + 1 });
+    const resume = b.phases[b.current].base ? afterBuildUser(updated) : { thread: updated, step: { do: 'develop' } as const };
+    const recheck = same || b.summaryAt !== undefined || b.phases[b.current].step === 'done' || e.attempts.at(-1)?.kind === 'verify';
+    const next = same && !openRequirements(e).length ? finalProofGate(updated)
+      : recheck ? { thread: { ...updated, build: { ...updated.build!, summaryAt: undefined } }, step: { do: 'verify' } as const } : resume;
+    this.save(next.thread, [note(e.uncertainWrite ? 'User reviewed the interrupted operation. Reconcile existing effects before making another change.' : 'Resuming the build.')]);
+    this.goBuild(next.thread, next.step);
+  }
+
+  private blockExecution(t: Thread, reason: string): void {
+    const e = t.build?.execution;
+    const resume = e && e.budget.used >= e.budget.limit ? 'Extend the step budget to continue.' : 'Resolve the blocker and resume, or provide new information.';
+    const next = updateExecution(interruptExecution(t), { outcome: 'partial', blocker: { reason, resume },
+      delegations: (e?.delegations ?? []).map((d) => d.status === 'pending' ? { ...d, status: 'failed' } : d) });
+    this.save({ ...next, status: 'waiting', speaking: undefined, waitingOn: MANAGER }, [
+      this.deps.store.append(t.id, { kind: 'note', text: `Partially completed. ${reason} ${resume}\n${e ? proofReport(e) : ''}`.trim() }),
+    ]);
   }
 
   approveTeam(threadId: string, agentIds: string[]): void {
@@ -185,8 +267,8 @@ export class Conductor {
     const waiting = cur.status === 'waiting';
     const checks = this.checks.has(threadId);
     const next: Thread = { ...cur, permissionMode: mode, ...(!waiting && !checks && { status: 'idle', speaking: undefined, waitingOn: undefined }) };
-    this.deps.store.save(next);
-    this.emit(next, [this.deps.store.append(threadId, { kind: 'note', text: `Permissions changed to ${PERMISSION_LABEL[mode]}. Sessions stopped${waiting ? '.' : '; send a message to continue.'}` })]);
+    this.deps.store.save(waiting || checks ? next : interruptExecution(next));
+    this.emit(this.thread(threadId), [this.deps.store.append(threadId, { kind: 'note', text: `Permissions changed to ${PERMISSION_LABEL[mode]}. Sessions stopped${waiting ? '.' : '; send a message to continue.'}` })]);
     if (checks) await this.idleAfterChecks(next);
   }
 
@@ -209,9 +291,9 @@ export class Conductor {
       ...this.thread(threadId), agentPermissionModes,
       ...(interrupt && { status: 'idle', speaking: undefined, waitingOn: undefined }),
     };
-    this.deps.store.save(next);
+    this.deps.store.save(interrupt ? interruptExecution(next) : next);
     const text = `${this.names()[agent] ?? agent}: ${PERMISSION_LABEL[effective]}${mode ? '' : ' (inherited)'}.${interrupt ? ' Turn stopped. Send a message to continue.' : ''}`;
-    this.emit(next, [this.deps.store.append(threadId, { kind: 'note', text })]);
+    this.emit(this.thread(threadId), [this.deps.store.append(threadId, { kind: 'note', text })]);
   }
 
   react(threadId: string, seq: number, emoji: Reaction): void {
@@ -258,7 +340,8 @@ export class Conductor {
    * after a build is a new cycle in the same worktree and branch, from its HEAD; a removed or missing worktree refuses
    * it and is never recreated. Every refusal leaves the thread as it was (a later cycle's old review waivers aside).
    */
-  async startDeveloper(threadId: string): Promise<void> {
+  async startDeveloper(threadId: string, maxUsd?: unknown): Promise<void> {
+    if (maxUsd !== undefined && (typeof maxUsd !== 'number' || !Number.isFinite(maxUsd) || maxUsd <= 0)) throw new Error('Invalid build cost limit');
     const { store, workspace: ws, worktrees } = this.deps;
     const planOf = (x: Thread) => {
       const m = store.messages(threadId).findLast((y) => y.kind === 'agent');
@@ -304,6 +387,13 @@ export class Conductor {
       if (laterProblem) throw new Error(laterProblem);
       const phases = parsePhases(plan.text);
       if (!phases.length) throw new Error('The plan has no phases');
+      const inputs = store.messages(threadId).filter((m) => m.kind === 'user' && m.seq > (prior?.summaryAt ?? 0) && m.seq < plan.seq);
+      const request = inputs.map((m) => m.kind === 'user' ? m.text : '').join('\n');
+      const items = planRequirements(plan.text, plan.control?.kind === 'plan' ? plan.control.requirements : undefined, request);
+      const invalid = validateRequirements(items, phases.length);
+      if (invalid) throw new Error(invalid);
+      const execution = newExecution(items, phases.length, inputs[0]?.seq ?? plan.seq, inputs.at(-1)?.seq ?? plan.seq, maxUsd);
+      execution.excludedBuilds = excludedBuilds(request);
 
       this.halt(t); // a turn started by a late user message must not overwrite the build phase
       if (t.status === 'running') this.save((t = { ...t, status: 'idle', speaking: undefined }), []);
@@ -364,9 +454,9 @@ export class Conductor {
           (t.waived?.includes('security') && !reviewer(t, 'security') ? ' No security review in this build.' : ''),
       });
       const cursors = { ...t.cursors, ...Object.fromEntries(t.roles!.builders.map((id) => [id, plan.seq])) };
-      const previous = prior && [...(prior.previous ?? []), { plan: prior.plan, phases: prior.phases, ...(prior.reviewContext && { reviewContext: prior.reviewContext }) }];
+      const previous = prior && [...(prior.previous ?? []), { plan: prior.plan, phases: prior.phases, execution: prior.execution, ...(prior.reviewContext && { reviewContext: prior.reviewContext }) }];
       const reviewContext = { roles: t.roles!, waived: [...(t.waived ?? [])] };
-      const d = startBuild({ ...t, waitingOn: undefined, cursors }, { worktree, branch, plan: planFile, phases, reviewContext, ...(previous && { cycle, previous }) });
+      const d = startBuild({ ...t, waitingOn: undefined, cursors }, { worktree, branch, plan: planFile, phases, execution, reviewContext, ...(previous && { cycle, previous }) });
       // Ark closed during the start: the worktree exists, so the build is recorded, but no loop starts.
       if (this.generation.get(threadId) !== gen) return this.save({ ...d.thread, status: 'idle', speaking: undefined }, [note]);
       this.save(d.thread, [note]);
@@ -417,6 +507,9 @@ export class Conductor {
       throw new Error('This request is no longer pending');
     }
     this.pending.get(threadId)!.delete(seq);
+    if (!allow && t.build?.execution) {
+      this.deps.store.save(updateExecution(t, { denied: [...new Set([...t.build.execution.denied, req.effect])] }));
+    }
     try {
       this.deps.runner.answer(req.chatId, req.id, allow);
     } catch {
@@ -567,9 +660,11 @@ export class Conductor {
   private save(t: Thread, added: ThreadMessage[]): void {
     // A turn works on its own copy; user edits and pending approvals live only on disk.
     const disk = this.deps.store.get(t.id);
-    const next: Thread = { ...t, ...(disk?.tags && { tags: disk.tags }), permissionMode: disk?.permissionMode, agentPermissionModes: disk?.agentPermissionModes, projectCode: disk?.projectCode, waived: disk?.waived, tasks: disk?.tasks, approvals: disk?.approvals };
+    let next: Thread = { ...t, ...(disk?.tags && { tags: disk.tags }), permissionMode: disk?.permissionMode, agentPermissionModes: disk?.agentPermissionModes, projectCode: disk?.projectCode, waived: disk?.waived, tasks: disk?.tasks, approvals: disk?.approvals };
+    if (disk?.build?.execution && disk.build.cycle === t.build?.cycle) next = updateExecution(next, { denied: disk.build.execution.denied });
+    if (next.status === 'idle' || next.status === 'error') next = interruptExecution(next);
     // Every build transition passes here: the phase cards follow it.
-    if (next.phase === 'build' && next.build) next.tasks = syncPhaseCards(next.tasks ?? [], next.build, { now: Date.now(), newId: randomUUID });
+    if ((next.phase === 'build' || next.build?.execution?.outcome === 'cancelled') && next.build) next.tasks = syncPhaseCards(next.tasks ?? [], next.build, { now: Date.now(), newId: randomUUID });
     this.deps.store.save(next);
     this.emit(next, added);
   }
@@ -590,6 +685,17 @@ export class Conductor {
           if (c !== chatId) continue;
           const t = this.thread(threadId);
           const mode = agentModeOf(t, agent);
+          const command = e.request?.input.command;
+          const file = e.request?.input.file_path;
+          const target = typeof command === 'string' ? command.trim().replace(/^npm\.cmd /i, 'npm ') :
+            typeof file === 'string' ? file.replaceAll('\\', '/').toLowerCase() : e.detail;
+          const effect = fingerprint({ method: typeof command === 'string' ? 'command' : typeof file === 'string' ? 'write' : e.tool,
+            requirements: [], inputs: [target, e.request?.cwd ?? ''] });
+          if (t.build?.execution?.denied.includes(effect) ||
+              (typeof command === 'string' && buildExcluded(command, t.build?.execution?.excludedBuilds ?? []))) {
+            this.deps.runner.answer(chatId, e.id, false);
+            return;
+          }
           const decision = agent === t.build?.phases[t.build.current]?.builder && t.build && mode !== 'ask'
             ? mode === 'full' ? { allow: true, reason: 'Full access selected by the user' } : decideApproval(e.request, t.build.worktree, this.projectCode(threadId, agent))
             : { allow: false, reason: '' };
@@ -602,7 +708,7 @@ export class Conductor {
           const m = this.deps.store.append(threadId, { kind: 'approval', agent, tool: e.tool, detail: e.detail });
           let mine = this.pending.get(threadId);
           if (!mine) this.pending.set(threadId, (mine = new Map()));
-          mine.set(m.seq, { chatId, id: e.id });
+          mine.set(m.seq, { chatId, id: e.id, effect });
           this.setApprovals(threadId, (a) => [...a, m.seq], [m]);
           return;
         }
@@ -840,7 +946,7 @@ export class Conductor {
       const pick = t.choices?.[agent];
       const choice = pick && !(job === 'builder' && mode !== 'full' && pick.engine === 'codex') ? pick : undefined;
       const preferred = chooseThreadEngine(agent, job, t.assignments ?? {}, { claude: this.deps.windows('claude'), codex: this.deps.windows('codex') }, mode, Date.now() / 1000);
-      const started = await runner.startAgent(withProtocol(atLevel(def, o.level), o.role ?? (agent === MANAGER ? 'head' : 'member'), mode), dir, o.build?.permissions, mode, preferred, this.projectCode(id, agent), choice);
+      const started = await runner.startAgent(withProtocol(atLevel(def, o.level), o.role ?? (agent === MANAGER ? 'head' : 'member'), mode), dir, o.build?.permissions, mode, preferred, this.projectCode(id, agent), choice, t.build?.execution?.excludedBuilds);
       chatId = started.chatId;
       if (!live()) {
         this.stopChat(chatId); // paused while starting: the session was never registered
@@ -905,6 +1011,11 @@ export class Conductor {
     const editor = canEditBoard(t, agent);
     if (tasks || editor) parts.push(taskBoardText(tasks ?? [], names, editor));
     if (o.note) parts.push('[Ark] ' + o.note);
+    if (o.action && t.build?.execution) {
+      t = beginAction(t, o.action, t.assignments?.[agent]?.model ?? '');
+      this.save(t, []);
+      parts.push('[Ark] ' + executionContext(t.build!.execution!));
+    }
     let result: TurnResult;
     const engine = this.engines.get(chatId);
     const moved = () => engine && (t = { ...t, windows: moveWindows(t.windows, engine, this.deps.windows(engine), Date.now() / 1000) });
@@ -920,11 +1031,29 @@ export class Conductor {
     if (!live()) return undefined;
     moved();
 
+    // Check before publishing any success claim, including a summary resumed after restart.
+    if (o.action?.kind === 'complete' && t.build?.execution?.requirements.length) {
+      const current = await cleanRevision(this.deps.workspace, t.build.worktree);
+      if (!live()) return;
+      if (!current || current !== t.build.execution.reviewedRevision) {
+        const budget = chargeUsage(t.build.execution.budget, result.model, result.tokens);
+        const changed = recordChecks(endAction(t, 'interrupted'), [], undefined, Date.now());
+        this.save(updateExecution(changed, { budget }), []);
+        throw new ExecutionBlocked('The worktree changed during the summary. Verify the current revision.');
+      }
+    }
+
     // The reply.
     const parsed = parseReply(result.text);
     const bad = o.check?.(parsed.control, parsed.body);
     const { body, control, error } = bad ? { body: parsed.body, control: undefined, error: bad } : parsed;
     const msg = store.append(id, { kind: 'agent', agent, text: body, model: result.model, engine, tokens: result.tokens, ...(control ? { control } : {}) });
+    if (o.action && t.build?.execution) {
+      const budget = chargeUsage(t.build.execution.budget, result.model, result.tokens);
+      t = updateExecution(t, { budget });
+      const failure = error ?? (control?.kind === 'review' && !control.pass ? control.findings.join('\n') : undefined);
+      if (o.action.kind !== 'develop') t = endAction(t, failure ? 'failed' : 'succeeded', failure, msg.seq);
+    }
     if (control?.kind === 'plan' && t.phase !== 'build') store.writePlan(id, body);
     t = { ...t, cursors: { ...t.cursors, [agent]: upTo, ...(o.role === 'builder' ? Object.fromEntries((t.roles?.builders ?? []).map((id) => [id, upTo])) : {}) } };
     // Board edits count only from the Head of Staff and the planner; anyone else's are ignored. They go to disk first,
@@ -935,7 +1064,7 @@ export class Conductor {
     // The handoff (live sessions only; build sessions are short).
     // A failed handoff loses only the handoff: the session is dropped (the next turn replays the
     // transcript from the last handoff) and the reply's own step still runs.
-    if (!o.build && needsHandoff(result.contextUsed ?? result.tokens.input, result.contextWindow, engine ? (this.deps.handoffThreshold?.(engine) ?? 40) / 100 : undefined)) {
+    if (!o.build && !o.action && needsHandoff(result.contextUsed ?? result.tokens.input, result.contextWindow, engine ? (this.deps.handoffThreshold?.(engine) ?? 40) / 100 : undefined)) {
       let h: TurnResult | Error;
       try {
         h = await runner.turn(chatId, '[Ark] ' + NOTES.handoff);
@@ -973,11 +1102,12 @@ export class Conductor {
         note: step.note,
         level: step.level,
         check: (control, body) => {
-          if (control?.kind === 'git' && (agent !== MANAGER || t.phase !== 'done' || !t.build || t.build.removed)) return 'ark block: git is available only to the Head after a finished build';
+          if (control?.kind === 'git' && (agent !== MANAGER || t.phase !== 'done' || !t.build || t.build.removed || t.build.execution?.outcome === 'cancelled')) return 'ark block: git is available only to the Head after a finished build';
           if (agent === MANAGER && control?.kind === 'team') return checkProposal(control, (id) => catalog.get(id));
           if (agent === MANAGER && control?.kind === 'roles') return checkRoles(control.roles, t.roles, t.team, (id) => catalog.get(id));
           // A plan the build cannot split into phases: the same.
           if (control?.kind === 'plan' && !parsePhases(body).length) return 'ark block: plan has no "## Phase N: <title>" headings';
+          if (control?.kind === 'plan' && control.requirements) return validateRequirements(control.requirements, parsePhases(body).length);
           return undefined;
         },
       });
@@ -1035,6 +1165,7 @@ export class Conductor {
         const agents = catalog.list().agents;
         const r = await this.speak(t, MANAGER, gen, {
           note: [NOTES.assignRoles, NOTES.catalog(agents), correction].filter(Boolean).join('\n\n'),
+          action: { kind: 'replan', strategy: correction ? 'Correct build roles' : 'Restore missing roles', inputs: [String(store.messages(id).findLast((m) => m.kind === 'user')?.seq)] },
           check: (control) => {
             if (control?.kind === 'ask') return undefined;
             if (control?.kind !== 'roles') return 'ark block: name the build roles or ask the user';
@@ -1072,9 +1203,10 @@ export class Conductor {
       }
     } catch (e) {
       if (!live()) return;
+      if (e instanceof ExecutionBlocked) return this.blockExecution(this.thread(id), e.message);
       if (e instanceof LimitError) {
         this.dropSession(id, MANAGER);
-        return this.limitStop(t, MANAGER, e);
+        return this.limitStop(endAction(this.thread(id), 'failed', e.message), MANAGER, e);
       }
       this.save({ ...t, status: 'error', speaking: undefined }, [store.append(id, { kind: 'note', text: `Head of Staff stopped: ${e instanceof Error ? e.message : String(e)}` })]);
     }
@@ -1096,7 +1228,7 @@ export class Conductor {
     const askConsent = async (dir: string, checks: string[]) => {
       const disk = store.get(id);
       if (!checks.length || !disk || modeOf(disk) === 'full' || disk.projectCode) return;
-      await this.askProjectCode(t, ws.checkCommands(dir));
+      await this.askProjectCode(t, ws.checkCommands(dir).filter((cmd) => !buildExcluded(cmd, t.build?.execution?.excludedBuilds ?? [])));
     };
     let asker: string | undefined;
     let spoke: string | undefined; // the agent whose turn just ended, when that turn can end in a wait
@@ -1127,17 +1259,66 @@ export class Conductor {
         if (step.do === 'wait' || step.do === 'finish') {
           const note = step.do === 'wait' && step.note ? [store.append(id, { kind: 'note', text: step.note })] : [];
           const waiting = step.do === 'wait';
+          if (waiting && t.build?.execution?.outcome === 'running') {
+            const last = store.messages(id).at(-1);
+            const question = last?.kind === 'agent' && last.control?.kind === 'ask' ? last : undefined;
+            t = updateExecution(t, { outcome: 'blocked', pendingQuestion: question?.seq, blocker: {
+              reason: question?.control?.kind === 'ask' ? question.control.question : 'Review needs input', resume: 'Reply in the thread.',
+            } });
+          }
           return this.save({ ...t, status: waiting ? 'waiting' : 'idle', speaking: undefined, waitingOn: waiting ? asker : undefined }, note);
         }
         const b = t.build!;
         const p = b.phases[b.current];
+        const execution = b.execution;
+        const updates = execution && b.summaryAt === undefined
+          ? store.messages(id).filter((m) => m.kind === 'user' && m.seq > execution.alignedSeq) : [];
+        if (execution && updates.length) {
+          const seq = updates.at(-1)!.seq;
+          const request = updates.map((m) => m.kind === 'user' ? m.text : '').join('\n');
+          const history = store.messages(id).flatMap((m) => m.kind === 'user' && m.seq >= (execution.originalSeq ?? 0) && m.seq <= seq ? [m.text] : []).join('\n');
+          const excluded = excludedBuilds(history);
+          if (excluded.join() !== execution.excludedBuilds?.join() && p.builder) this.dropSession(id, p.builder);
+          if (execution.requirements.length) {
+            const action = { kind: 'replan' as const, strategy: 'Align the updated request', inputs: [String(seq)] };
+            turn(MANAGER);
+            const r = await this.speak(t, MANAGER, gen, { action, until: seq,
+              note: NOTES.align({ requirements: execution.requirements.filter((r) => r.status !== 'superseded'), request, phaseCount: b.phases.length }) });
+            if (!r) return;
+            if (r.control?.kind !== 'align') throw new ExecutionBlocked('The updated requirements need clarification.');
+            const revised = planRequirements(b.phases.map((q) => q.text).join('\n'), r.control.requirements, history);
+            if (!revised.length) throw new ExecutionBlocked('No active requirements remain. Cancel the build or specify a new goal.');
+            const invalid = validateRequirements(revised, b.phases.length);
+            if (invalid) throw new ExecutionBlocked(invalid);
+            t = updateExecution(r.t, { requirements: alignRequirements(execution, revised), reviewedRevision: undefined });
+            if (p.builder) this.dropSession(id, p.builder);
+            if (step.do !== 'develop') step = { do: 'fix', why: 'user' };
+          } else {
+            const extra = planRequirements(b.phases.map((q) => q.text).join('\n'), undefined, history);
+            t = updateExecution(t, { requirements: alignRequirements(execution, extra) });
+          }
+          t = updateExecution(t, { requestSeq: seq, alignedSeq: seq, pendingQuestion: undefined, excludedBuilds: excluded });
+          turn(undefined);
+          continue;
+        }
+
+        if (step.do === 'verify') {
+          const result = await this.verifyBuild(t, live);
+          if (!live() || !result) return;
+          ({ thread: t, step } = result);
+          blockedOn = step.do === 'escalate' ? result.failed : undefined;
+          this.save(t, []);
+          continue;
+        }
 
         if (step.do === 'review') {
           this.arkActivity(id, 'diff');
           const agent = reviewer(t, step.who);
           if (!agent) throw new Error(`No ${step.who} reviewer is assigned`);
-          const diff = await ws.diff(b.worktree, p.base!);
+          this.save(t, []);
+          const diff = await this.reviewDiff(t, gen, p.base!);
           if (!live()) return;
+          t = this.thread(id);
           turn(agent);
           this.dropSession(id, agent); // a fresh session per review
           // It reads no transcript: the user's requests (the first and the latest) and the builder's last report go in the lead.
@@ -1155,14 +1336,17 @@ export class Conductor {
           const since = this.phaseSeq(id, b, b.current);
           const report = all.findLast((m) => m.kind === 'agent' && m.agent === p.builder && m.seq > since);
           const r = await this.speak(t, agent, gen, {
-            build: { cwd: b.worktree, lead: NOTES.review({ kind: step.who, phase: p.text, diff, worktree: b.worktree, requests, requestsIncomplete, ...(report?.kind === 'agent' && report.text && { outcome: report.text }) }) },
+            build: { cwd: b.worktree, lead: NOTES.review({ kind: step.who, phase: p.text, diff, worktree: b.worktree, requests, requestsIncomplete,
+              requirements: execution?.requirements.filter((x) => x.phase <= b.current + 1 && x.status !== 'superseded'),
+              denied: !this.projectCode(id), ...(report?.kind === 'agent' && report.text && { outcome: report.text }) }) },
+            action: { kind: 'review', strategy: step.who + (step.retry ? ' review format correction' : ' review'), inputs: [String(p.rounds)] },
             note: step.retry,
             // The phase's size picks the level (a hard request reviews a normal phase one level up).
-            role: 'reviewer', level: phaseLevel(p, step.who, t.difficulty),
+            role: 'reviewer', level: phaseLevel(p, step.who, t.difficulty, phaseRequirements(t)),
           });
           if (!r) return;
           this.dropSession(id, agent);
-          t = r.t;
+          t = recordReview(r.t, agent, r.control, store.messages(id).findLast((m) => m.kind === 'agent')!.seq);
           spoke = agent;
           turn(undefined); // the next diff or head is Ark's own work: a git failure is not the reviewer's
           ({ thread: t, step } = afterReview(t, step.who, r.control, r.error, this.unreadByDeveloper(t) !== undefined));
@@ -1171,6 +1355,15 @@ export class Conductor {
         }
 
         if (step.do === 'escalate' || step.do === 'summary') {
+          if (step.do === 'summary' && execution?.requirements.length) {
+            if (openRequirements(execution).length || !execution.reviewedRevision ||
+                await cleanRevision(ws, b.worktree) !== execution.reviewedRevision) {
+              if (!live()) return;
+              this.save(recordChecks(t, [], undefined, Date.now()), []);
+              throw new ExecutionBlocked('The final revision still needs verification.');
+            }
+            if (!live()) return;
+          }
           if (step.do === 'summary') this.arkActivity(id, 'summary');
           if (step.do === 'summary' && b.summaryAt === undefined) {
             t = { ...t, build: { ...b, summaryAt: store.messages(id).at(-1)?.seq ?? 0 } };
@@ -1193,12 +1386,39 @@ export class Conductor {
           // The summary reads up to where the build ended, even when it runs again after a restart: what the user wrote
           // later is answered after it (step finish), once.
           turn(MANAGER);
-          const r = await this.speak(t, MANAGER, gen, { note, ...(step.do === 'summary' && { until: t.build!.summaryAt }) });
+          const r = await this.speak(t, MANAGER, gen, {
+            note: note + (execution?.requirements.length ? '\nAuthoritative results from Ark:\n' + proofReport(execution) : ''),
+            action: { kind: step.do === 'summary' ? 'complete' : 'ask', strategy: step.do },
+            ...(step.do === 'summary' && { until: t.build!.summaryAt }),
+          });
           if (!r) return;
           spoke = MANAGER;
           asker = MANAGER; // a blocked phase waits on the manager's question
           ({ thread: t, step } = afterManager(r.t));
           continue;
+        }
+
+        // A recurring cause gets one independent read-only diagnosis before the final correction.
+        if (step.do === 'fix' && step.strategy && execution?.requirements.length && p.rounds === REVIEW_ROUNDS) {
+          const causes = execution.attempts.filter((a) => a.phase === b.current + 1 && a.outcome === 'failed' && a.cause);
+          const cause = causes.at(-1)?.cause;
+          if (cause && causes.slice(0, -1).some((a) => a.cause === cause)) {
+            const evidence = execution.requirements.map((r) => [r.id, r.status, r.evidence?.revision, r.evidence?.detail]);
+            const choice = selectAction(execution, [], { reformulate: { cause, evidence: JSON.stringify(evidence) } });
+            if (choice.kind === 'replan') {
+              turn(MANAGER);
+              const answer = await this.speak(t, MANAGER, gen, {
+                action: { kind: 'replan', key: choice.key, strategy: 'Independent diagnosis of a repeated failure' },
+                note: 'Read only. Before the final correction, identify a different hypothesis and a test that can disprove it. Return a short recommendation without a control block.\n' +
+                  proofReport(execution) + '\n' + (step.results ? NOTES.checksFailed(step.results) : NOTES.fix),
+              });
+              if (!answer) return;
+              t = answer.t;
+              turn(undefined);
+              // The builder receives the new diagnosis from the transcript. Recheck steering before a write.
+              continue;
+            }
+          }
         }
 
         // develop / fix: a developer turn, then Ark's commit and the checks.
@@ -1214,12 +1434,14 @@ export class Conductor {
           this.dropSession(id, builder); // a fresh session per phase
           turn(undefined, [store.append(id, { kind: 'phase', index: b.current, ...(b.cycle && b.cycle > 1 && { cycle: b.cycle }) })]);
         } else {
-          note = step.why === 'checks' ? NOTES.checksFailed(step.results ?? []) : step.why === 'review' ? NOTES.fix : NOTES.userFix;
+          note = step.why === 'checks' ? NOTES.checksFailed(step.results ?? []) : step.why === 'review' ? NOTES.fix :
+            step.why === 'consult' ? 'Integrate the independent response and finish the phase.' : NOTES.userFix;
+          if (step.strategy) note += '\n' + step.strategy;
         }
         // A minor phase sent back moves up to normal weight: the light session gives way to a fresh one, which reads the
         // phase from its start (the findings included).
         // Compared as the tier the session actually runs at: a locked model keeps its tier, so its session stays.
-        const level = phaseLevel(p, 'builder');
+        const level = phaseLevel(p, 'builder', undefined, phaseRequirements(t));
         const chat = this.sessions.get(id)?.get(builder);
         const def = this.def(builder);
         if (chat && def && this.tiers.get(chat) !== atLevel(def, level).tier) this.dropSession(id, builder);
@@ -1228,66 +1450,169 @@ export class Conductor {
         if (unread !== undefined && !(step.do === 'fix' && step.why === 'user')) note = note ? `${note}
 ${NOTES.userFix}` : NOTES.userFix;
         // A fresh developer session: its preallowed check commands are fixed when it starts, so ask before.
+        const allowedChecks = ws.projectChecks(b.worktree).filter((cmd) => !buildExcluded(cmd, execution?.excludedBuilds ?? []));
         if (!this.sessions.get(id)?.has(builder)) {
-          await askConsent(b.worktree, ws.projectChecks(b.worktree));
+          await askConsent(b.worktree, allowedChecks);
           if (!live()) return;
+        }
+        const strategy = step.do === 'develop' ? 'Implement the approved phase' : step.strategy ?? step.why;
+        const focus = chooseFocus(t, strategy);
+        if (focus) note = [note, `Start with ${focus.id}: ${focus.title}. Evidence: ${focus.expected}`].filter(Boolean).join('\n');
+        if (execution) {
+          t = updateExecution(t, { delegations: [...execution.delegations, {
+            mode: 'work', from: MANAGER, to: builder, task: strategy, requirements: phaseRequirements(t).map((x) => x.id), status: 'pending',
+          }] });
         }
         turn(builder);
         const setup = setupHints(b.worktree);
         const lead = NOTES.develop({
           plan: b.plan, index: b.current, total: b.phases.length, phase: p.text,
-          done: b.phases.slice(0, b.current).map((q) => q.title), branch: b.branch, worktree: b.worktree, setup, checks: ws.projectChecks(b.worktree),
-          denied: !this.projectCode(id),
+          done: b.phases.slice(0, b.current).map((q) => q.title), branch: b.branch, worktree: b.worktree, setup, checks: allowedChecks,
+          denied: !this.projectCode(id), requirements: phaseRequirements(t),
         });
         const r = await this.speak(t, builder, gen, {
           build: { cwd: b.worktree, permissions: 'build', lead, since: Math.min(this.phaseSeq(id, b, b.current), (unread ?? Infinity) - 1) },
+          action: { kind: 'develop', strategy, inputs: step.do === 'fix' && step.why === 'consult' ? [String(execution?.delegations.at(-1)?.resultSeq)] : [] },
           note,
           role: 'builder', level,
           timeoutMs: BUILD_TURN_MS,
         });
         if (!r) return;
         t = r.t;
+        if (r.control?.kind === 'delegate' && t.build?.execution) {
+          t = endAction(t, 'succeeded', undefined, store.messages(id).at(-1)?.seq);
+          const delegated = await this.delegate(t, builder, r.control, gen);
+          if (!delegated || !live()) return;
+          t = delegated;
+          step = { do: 'fix', why: 'consult' };
+          turn(undefined);
+          continue;
+        }
         turn(undefined); // the commit and the checks are Ark's own work: a git failure is not the developer's
         this.arkActivity(id, 'committing');
         const sha = await ws.commitAll(b.worktree, `ark: phase ${b.current + 1} - ${p.title}`);
         if (!live()) return;
         if (sha) t = withPhase(t, (q) => { q.commit = sha; }).thread; // saved with the checks note
-        const checks = ws.projectChecks(b.worktree);
-        await askConsent(b.worktree, checks); // checks the developer added during the turn
-        if (!live()) return;
-        const denied = checks.length > 0 && !this.projectCode(id);
-        let results: CheckResult[] = [];
-        if (!denied) {
-          if (checks.length) this.arkActivity(id, 'checks');
-          // halt() aborts these; pause and a permission change wait on `done` before the thread goes idle.
-          const ac = new AbortController();
-          const done = ws.runChecks(b.worktree, checks, undefined, ac.signal);
-          const own = { ac, done };
-          this.checks.set(id, own);
-          try {
-            results = await done;
-          } finally {
-            if (this.checks.get(id) === own) this.checks.delete(id);
-          }
-        }
-        if (!live()) return;
-        const failed = results.filter((x) => !x.ok).map((x) => x.script);
-        const skipped = results.filter((x) => x.skipped).map((x) => x.script);
-        const passed = results.filter((x) => x.ok && !x.skipped).map((x) => x.script);
-        const text = denied ? NOTES.checksDenied : (!results.length ? 'No checks found (npm check scripts, ruff or pytest).'
-          : failed.length ? `Checks failed: ${failed.join(', ')}.` : passed.length ? `Checks passed: ${passed.join(', ')}.` : 'No check could run.') +
-          (skipped.length ? ` Skipped, tool not installed: ${skipped.join(', ')}.` : '');
-        this.save(t, [store.append(id, { kind: 'note', text })]);
-        ({ thread: t, step } = afterChecks(t, results, this.unreadByDeveloper(t) !== undefined));
-        blockedOn = step.do === 'escalate' ? failed : undefined;
+        t = endAction(t, 'succeeded', undefined, store.messages(id).at(-1)?.seq);
+        step = { do: 'verify' };
+        turn(undefined);
       }
     } catch (e) {
-      if (!live()) return; // 'stopped' after a pause, or anything once the thread moved on
+      if (!live()) return;
+      t = this.thread(id);
       const who = t.speaking;
       if (who) this.dropSession(id, who);
-      if (who && e instanceof LimitError) return this.limitStop(t, who, e);
+      if (who && e instanceof LimitError) {
+        const limited = endAction(t, 'failed', e.message);
+        return this.limitStop(updateExecution(limited, { outcome: 'blocked', blocker: { reason: 'Usage limit', resume: 'Wait for reset or choose an allowed model.' } }), who, e);
+      }
+      if (e instanceof ExecutionBlocked) return this.blockExecution(t, e.message);
       const note = store.append(id, { kind: 'note', text: `${who ? (names[who] ?? who) : 'The build'} stopped: ${e instanceof Error ? e.message : String(e)}` });
       this.save({ ...t, status: 'error', speaking: undefined }, [note]);
     }
   }
+
+  private async delegate(t: Thread, from: string, command: Extract<Control, { kind: 'delegate' }>, gen: number): Promise<Thread | undefined> {
+    const { agent, mode, task, requirements } = command;
+    const b = t.build!;
+    const e = b.execution!;
+    if (agent === from || !t.team.includes(agent) || !this.def(agent) || !requirements.length ||
+        requirements.some((id) => !phaseRequirements(t).some((r) => r.id === id && r.status !== 'verified'))) {
+      throw new ExecutionBlocked('The proposed delegation did not match the approved team and open requirements.');
+    }
+    const key = fingerprint({ method: mode, requirements, environment: e.revision, inputs: [String(e.alignedSeq)] });
+    const selection = selectAction(e, [{ id: mode, key, requirements, authorized: true, ready: true, uncertain: false, direct: false, risk: 0, cost: 0 }]);
+    if (selection.kind !== 'execute') throw new ExecutionBlocked('No independent delegation is available for this requirement.');
+    const delegated = updateExecution(t, { delegations: [...e.delegations, { from, to: agent, task, mode, requirements, status: 'pending' }] });
+    const active = { ...delegated, speaking: agent };
+    this.dropSession(t.id, agent);
+    this.save(active, []);
+    const response = await this.speak(active, agent, gen, {
+      role: agent === MANAGER ? 'head' : 'member', action: { kind: 'delegate', strategy: mode, requirements, key },
+      build: { cwd: b.worktree, lead: `Read-only ${mode} from ${from}. ${task}\n${proofReport(e)}\n` +
+        (mode === 'notify' ? 'Acknowledge this notification only.' : 'Give an independent diagnosis. Do not edit files or repeat failed methods.') },
+    });
+    if (!response) return;
+    this.dropSession(t.id, agent);
+    return response.t;
+  }
+
+  /** A diff is a safe read. Project scripts, builder turns and commits are never retried by this timer. */
+  private async reviewDiff(t: Thread, gen: number, base: string): Promise<string> {
+    const live = () => this.generation.get(t.id) === gen;
+    for (let retries = 0; ; retries++) {
+      if (!live()) throw new Error('Review stopped');
+      if (retries) {
+        t = beginAction(t, { kind: 'diagnose', strategy: 'Retry reading the diff', inputs: [base, String(retries)] });
+        this.save(t, []);
+      }
+      try {
+        const diff = await this.deps.workspace.diff(t.build!.worktree, base);
+        if (live() && retries) this.save(endAction(t, 'succeeded'), []);
+        return diff;
+      } catch (error) {
+        if (!live()) throw error;
+        const message = error instanceof Error ? error.message : String(error);
+        const delay = retryDelayMs(classifyFailure(message), retries, true);
+        t = endAction(t, 'failed', message);
+        if (!t.build?.execution || delay === undefined) {
+          this.save(t, []);
+          throw error;
+        }
+        t = updateExecution(t, { blocker: { reason: 'Diff read timed out', resume: 'Automatic read retry', retryAt: Date.now() + delay } });
+        this.save(t, []);
+        await new Promise<void>((resolve) => setTimeout(resolve, delay));
+      }
+    }
+  }
+
+  private async verifyBuild(t: Thread, live: () => boolean): Promise<{ thread: Thread; step: BuildStep; failed: string[] } | undefined> {
+    const { workspace: ws, store } = this.deps;
+    const { id } = t;
+    const b = t.build!;
+    const allowed = (cmd: string) => !buildExcluded(cmd, b.execution?.excludedBuilds ?? []);
+    const checks = orderedChecks(t, ws.projectChecks(b.worktree).filter(allowed));
+    if (checks.length && !this.projectCode(id) && !this.thread(id).projectCode) await this.askProjectCode(t, ws.checkCommands(b.worktree).filter(allowed));
+    if (!live()) return;
+    const denied = checks.length > 0 && !this.projectCode(id);
+    const before = b.execution?.requirements.length ? await cleanRevision(ws, b.worktree) : b.phases[b.current].commit ?? b.phases[b.current].base;
+    if (!live()) return;
+    t = beginAction(t, { kind: 'verify', strategy: 'Project checks', inputs: [before ?? '', ...checks] });
+    this.save(t, []);
+    let results: CheckResult[] = [];
+    if (!denied) {
+      if (checks.length) this.arkActivity(id, 'checks');
+      const ac = new AbortController();
+      const done = ws.runChecks(b.worktree, checks, undefined, ac.signal);
+      const own = { ac, done };
+      this.checks.set(id, own);
+      try { results = await done; }
+      finally { if (this.checks.get(id) === own) this.checks.delete(id); }
+    }
+    if (!live()) return;
+    const after = b.execution?.requirements.length ? await cleanRevision(ws, b.worktree) : before;
+    if (!live()) return;
+    const revision = before === after ? after : undefined;
+    const records = checkRecords(checks, results, denied, revision);
+    for (const r of b.execution?.requirements ?? []) {
+      if (r.phase <= b.current + 1 && r.status !== 'superseded' && r.check && !records.some((x) => x.script === r.check)) {
+        records.push({ script: r.check, outcome: 'unavailable', revision });
+      }
+    }
+    const failed = results.filter((x) => !x.ok && !x.skipped).map((x) => x.script);
+    const skipped = results.filter((x) => x.skipped).map((x) => x.script);
+    const passed = results.filter((x) => x.ok && !x.skipped).map((x) => x.script);
+    const text = denied ? NOTES.checksDenied : (!results.length ? 'No checks found (npm check scripts, ruff or pytest).'
+      : failed.length ? `Checks failed: ${failed.join(', ')}.` : passed.length ? `Checks passed: ${passed.join(', ')}.` : 'No check could run.') +
+      (skipped.length ? ` Skipped, tool not installed: ${skipped.join(', ')}.` : '');
+    const error = results.filter((r) => !r.ok).map((r) => r.script + ': ' + r.tail).join('\n');
+    const incomplete = records.some((r) => r.outcome !== 'passed');
+    t = endAction(t, failed.length ? 'failed' : incomplete || !records.length ? 'interrupted' : 'succeeded', error || undefined);
+    t = withPhase(t, (p) => { p.checkResults = records; p.checks = passed; }).thread;
+    t = recordChecks(t, records, revision, Date.now());
+    this.save(t, [store.append(id, { kind: 'note', text })]);
+    if (b.execution?.requirements.length && !revision) throw new ExecutionBlocked('The worktree changed during verification. Inspect it before resuming.');
+    return { ...afterChecks(t, results, this.unreadByDeveloper(t) !== undefined), failed };
+  }
+
 }

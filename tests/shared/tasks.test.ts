@@ -126,3 +126,22 @@ test('phase cards follow the build: adopted by title, moved by step, left alone 
   expect(stamp(later[0], { title: 'renamed', status: 'done' }, 'mine', 'user', 10).phase).toBe('1:0'); // a user edit keeps the link
   expect(syncPhaseCards([], { ...build, phases: [phase('x'.repeat(300), 'develop')] }, o)[0].title).toHaveLength(200);
 });
+
+test('execution evidence controls progress and automatic phase cards', () => {
+  const execution = {
+    version: 1, requestSeq: 1, alignedSeq: 1, outcome: 'partial', denied: [], delegations: [], attempts: [], budget: { limit: 20, used: 20, spentUsd: 0 },
+    requirements: [
+      { id: 'a', title: 'A', phase: 1, priority: 1, dependsOn: [], expected: 'proof', proof: 'check', status: 'verified' },
+      { id: 'b', title: 'B', phase: 1, priority: 1, dependsOn: [], expected: 'proof', proof: 'manual', status: 'blocked' },
+    ],
+  } as NonNullable<Thread['build']>['execution'];
+  const build = { worktree: 'w', branch: 'b', plan: 'p', current: 0, phases: [phase('done')], execution };
+  expect(threadProgress(thread({ phase: 'done', build }))).toMatchObject({ done: 1, total: 2, pct: 50 });
+  expect(syncPhaseCards([], build, { now: 1, newId: () => 'new' })[0]).toMatchObject({ status: 'blocked', note: 'Partial: 1/2 requirements verified' });
+  const empty = { ...build, execution: { ...execution!, requirements: [] } };
+  expect(threadProgress(thread({ phase: 'build', build: empty }))).toMatchObject({ done: 1, total: 1, pct: 100 });
+  const tasks: ThreadTask[] = [{ id: 'task', title: 'Follow up', status: 'todo' }];
+  expect(threadProgress(thread({ phase: 'planning', build, tasks }))).toMatchObject({ done: 0, total: 1, pct: 0, label: '0 of 1 tasks done' });
+  const cancelled = { ...empty, execution: { ...empty.execution, outcome: 'cancelled' as const } };
+  expect(syncPhaseCards([], cancelled, { now: 1, newId: () => 'new' })[0]).toMatchObject({ status: 'blocked', note: 'Cancelled' });
+});

@@ -6,6 +6,7 @@ import type { NewMessage, Project, Thread, ThreadMessage } from '@shared/thread'
 import { upgradeThread } from '@shared/thread-upgrade';
 import { writeAtomic } from '../files';
 import { NOTES } from './protocol';
+import { interruptExecution } from './execution';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // A stored attachment: 8 hex digits, a dash, then a plain file name. Nothing that could leave the folder matches.
@@ -224,7 +225,7 @@ export class ThreadStore {
         // note first: if save then fails, the thread stays running and is recovered on the next start
         if (legacyBuild) this.append(t.id, { kind: 'note', text: NOTES.legacyBuild });
         if (t.status === 'running') this.append(t.id, { kind: 'note', text: 'Ark was closed during a turn. Send a message to continue.' });
-        this.save(t.status === 'running' ? { ...t, status: 'idle', speaking: undefined, cursors: {}, approvals: undefined } : { ...t, approvals: undefined });
+        this.save(t.status === 'running' ? interruptExecution({ ...t, status: 'idle', speaking: undefined, cursors: {}, approvals: undefined }) : { ...t, approvals: undefined });
       } catch {
         // one unreadable thread must not stop the others (or app start)
       }

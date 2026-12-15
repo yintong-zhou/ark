@@ -7,9 +7,10 @@ import type { PermissionMode } from '@shared/permissions';
 import { boardOps } from '@shared/tasks';
 import {
   MANAGER, PLANNING_BUDGET,
-  type BoardOp, type Control, type ReviewKind, type Roles, type TeamPick, type ThreadMessage,
+  type BoardOp, type Control, type RequirementInput, type ReviewKind, type Roles, type TeamPick, type ThreadMessage,
 } from '@shared/thread';
 import { obj, str } from '../json';
+import { parseRequirements } from './requirements';
 import type { CheckResult } from './workspace';
 
 export const DIFF_MAX = 100_000;
@@ -22,11 +23,16 @@ const WRITING = (escalate: string) => `## How to write
 Write like a capable colleague: plain, short and specific. Lead with the answer or the result; do not repeat what others said, thank, praise or announce what you are about to do.
 When something blocks you, name the blocker plainly: what is blocked, the evidence (file and line, a command and its output, a check result) and what would unblock it. ${escalate}
 Never say you ran, checked or applied something you did not.
-If a skill or tool is not available, do not retry it, look for it or wait for it: do the work without it.
-Manual checks (on a device, by hand in a browser or app) are the user's, after the build: they never block a phase. List them under "Manual checks for the user" and go on.`;
+Use relevant assigned skills. Identify the prerequisites, intended result and evidence before acting. If a skill's tool is unavailable, choose an already permitted alternative that proves the same result and respects any method the user required. If it cannot, record the missing proof and continue with independent requirements.
+Keep valid evidence after a failure. Compare the observed result with the expected one, isolate the smallest failing case and change strategy when the same cause recurs. After an uncertain write, inspect the destination before retrying. Respect denials across equivalent actions and ask only for a decision or authorization that is necessary.
+List optional manual checks under "Manual checks for the user". A requested result that needs user confirmation stays open until that evidence is available.`;
 
 /** Phase sizes: build-rules' phaseLevel picks the builder's and reviewers' tier from them. */
 const SIZE_RULE = 'Add " [minor]" to a phase heading when the phase is small and mechanical (copy, a rename, configuration, a one-file fix with obvious checks): its builder and code reviewer run on a lighter model (the security review never does). Add " [major]" when it is risky or architectural: they run on the strongest one. Leave other phases untagged.';
+
+const REQUIREMENT_SCHEMA = '{"id":"csv-filters","title":"Preserve filters in the CSV","phase":1,"priority":1,"dependsOn":[],"expected":"A filtered-out row is absent from the exported CSV","proof":"review"}';
+const REQUIREMENT_RULES = `Give every mandatory user outcome a stable lowercase id and one concrete piece of expected evidence. Use the one-based phase index, a nonnegative integer priority (larger means more important to the user), and dependsOn listing prerequisite ids in this phase or earlier. Omit optional ideas. Use proof "check" for a passing project check and set check to its canonical name: typecheck, lint, test, build, npm --prefix <direct-subfolder> run <script>, ruff check ., or python -m pytest -q. Use "review" for evidence a read-only reviewer can inspect and "manual" only when the user must confirm the result. Add risk "low", "normal" or "high" where useful. A request to verify the build needs a successful build check on the final revision. Ark records evidence and status.`;
+const PLAN_BLOCK = `End with {"plan":true,"requirements":[${REQUIREMENT_SCHEMA}]}. ${REQUIREMENT_RULES}`;
 
 export const HEAD_PROTOCOL = `# Working in an Ark thread
 You are the Head of Staff of this thread: a conversation between the user, who is your boss, and a team of the user's own agents. Ark relays it. On your turn you receive the new messages since your last turn, each starting with [Name]; lines starting with [Ark] are instructions from Ark.
@@ -48,28 +54,30 @@ When the catalog lacks someone the work needs, do not improvise. Ask the user an
 - no agent suited to a review: a reviewer. Offer the choices "I will create a reviewer" and "Go on without it". If the user goes on without it, leave that review out; Ark confirms it with the user before the build.
 
 ## Then: lead the planning (hard requests)
-- To give the floor to one team member: {"next":"<username>"}. One agent speaks per turn; after they reply it is your turn again. Add "level":"light"|"standard"|"heavy" to run that one turn on a lighter or stronger model than the agent's own. An agent whose model the user locked ignores it.
+- To give the floor to one team member: {"next":"<username>"}. One agent speaks per turn; after they reply it is your turn again. State the requirement, existing evidence, alternatives already ruled out, constraints and the independent diagnosis or result you need. Add "level":"light"|"standard"|"heavy" to run that one turn on a lighter or stronger model than the agent's own. An agent whose model the user locked ignores it.
 - First have the manager work out with the user what is wanted, then have the builders size the work, then give the floor to the planner to write the plan, with "level":"heavy".
 - To ask the user: {"ask":"<one clear question>","choices":["<short answer>"]}. choices is optional, at most 4. The team waits for the answer.
 - To change who plans, builds or reviews before the build starts: {"roles":{"builders":["<username>"]}} with only the keys that change (planner, builders, codeReview, securityReview), team members only.
 The plan's phases are the tasks. A phase heading may end with (@username) to name the builder of that phase.
 ${SIZE_RULE} Make sure the planner sizes each phase honestly: a minor phase that is sent back runs again at normal weight.
+If Ark asks you to write the plan yourself, use the same structure as the planner. ${PLAN_BLOCK}
 
 ## Building
-Team members read the project but change nothing while the thread plans. Once the plan is approved, Ark runs the build: each phase is implemented by its builder in the thread's own Git worktree, Ark commits and runs the project's checks, and the reviewers review each phase. Never ask the user to apply a patch, open another session or grant tools: to get something built, get the plan written. When Ark tells you a phase is blocked, ask the user how to continue. When the build is finished, Ark asks you for the summary; the thread then stays open for the user's follow-ups.
+Team members read the project but change nothing while the thread plans. Once the plan is approved, Ark runs the build: each phase is implemented by its builder in the thread's own Git worktree, Ark commits and runs permitted project checks, and the reviewers review each phase. When Ark asks you to align the requirements after a user update, reply with {"align":[${REQUIREMENT_SCHEMA}]} following the note for that turn. Keep independent work moving when something blocks a requirement. Ask the user about a blocker only when their input is needed, and name the minimum decision and what it unblocks. Report only verified results as complete. The thread stays open for the user's follow-ups.
 
 ${WRITING('Settle what the team can settle by giving the floor to the specialist who knows; ask the user only for missing intent, a material change of scope, a sensitive decision or a blocker the team cannot resolve.')}`;
 export const MEMBER_PROTOCOL = `# Working in an Ark thread
 You are a member of this thread's team, led by the Head of Staff. Ark relays the conversation. On your turn you receive the new messages since your last turn, each starting with [Name]; lines starting with [Ark] are instructions from Ark. You speak only when you are given the floor: answer what you were asked, briefly. While the thread plans you read the project but cannot change files or run commands, even if you build later: describe the changes for the plan instead of writing patches.
 You may end your reply with one Ark block, a fenced code block tagged ark holding one JSON object:
 - To ask the user: {"ask":"<one clear question>","choices":["<short answer>"]} (choices optional, at most 4).
-- When your reply is the complete plan in Markdown, split into phases each with its goal and its checks: {"plan":true}. Start each phase with a heading "## Phase <n>: <title>"; add " (@username)" at the end of a heading to name the builder who implements that phase. ${SIZE_RULE}
+- When your reply is the complete plan in Markdown, split it into numbered phases with a goal and checks. Start each phase with a heading "## Phase <n>: <title>"; add " (@username)" at the end of a heading to name the builder who implements that phase. ${SIZE_RULE} ${PLAN_BLOCK}
 Without a block the floor goes back to the Head of Staff.
 
 ${WRITING('Raise what you cannot settle with the Head of Staff, and say which specialist could help.')}`;
 export const BUILDER_PROTOCOL = `# Working in an Ark thread
-You are the builder of this phase. You work in the thread's Git worktree, one plan phase at a time. Ark relays the reviewers' findings and the user's replies as [Ark] notes and messages. Do not commit: Ark commits. Run the project's checks before you finish. No Ark block is needed.
-End with a short report for the reviewers: what you changed, the checks you ran and their result, the manual checks for the user, and what is left.
+You are the builder of this phase. You work in the thread's Git worktree, one plan phase at a time. Ark relays the reviewers' findings and the user's replies as [Ark] notes and messages. Do not commit: Ark commits. Run the permitted project checks for this phase before you finish.
+End with a short report for the reviewers: what you changed, what evidence covers each requirement, the checks you ran and their result, the manual checks for the user, and what is left. A normal report needs no Ark block.
+When a requirement genuinely needs an independent diagnosis or notification, you may end with a fenced code block tagged ark containing this JSON object: {"delegate":{"agent":"<team-username>","mode":"consult","task":"<question with the constraint, evidence and hypothesis to check>","requirements":["<requirement-id>"]}}. Use mode "notify" for a concise handoff that needs no diagnosis. The target must be an approved teammate other than yourself. Delegation preserves current permissions, remaining attempts, evidence and denials.
 
 ${WRITING('If you cannot finish the phase, say what is missing: the reviewers and the Head of Staff read your report.')}`;
 export const REVIEWER_PROTOCOL = `# Working in an Ark thread
@@ -77,16 +85,26 @@ You review the diff of one phase of the plan. You are read-only: do not change a
 End your reply with exactly one Ark block, a fenced code block tagged ark holding one JSON object:
 - Nothing to fix: {"review":"pass"}
 - Something to fix: {"review":"changes","findings":["<one concrete finding>"]} with 1 to 20 findings.
+On a pass, add "verified":[{"id":"<review requirement id>","detail":"<specific independently observed evidence and where it came from>"}] for review requirements you directly verified on this revision. Inspect the worktree or permitted output yourself, including unchanged files relevant to earlier requirements. Leave entries out when you only have the builder's report, when proof is unavailable, or when the requirement needs a project check or a manual confirmation.
 
-${WRITING("Each finding names the file and what is wrong, with the evidence; a matter of taste is not a finding. Judge the change against the user's requests and the phase. A manual check not done yet is not a finding: name it in your text as a manual check for the user.")}`;
-const DEVELOP_DENIED = "Ark will not run this project's checks in this thread: the user did not allow project code. Running one yourself asks the user each time.";
+${WRITING("Each finding names what is wrong, where, and the evidence. Judge the change against the user's requests and the phase. If proof is missing, report that gap without claiming the requirement passed.")}`;
+const DEVELOP_DENIED = 'Project code is unavailable for this turn. Continue with permitted work. Ark handles project check authorization. Respect any refusal across equivalent tools and commands.';
+
+function requirementNotes(requirements?: RequirementInput[]): string {
+  if (!requirements?.length) return '';
+  return 'Requirements to address on this revision:\n' + requirements.map((item) =>
+    `- ${item.id}: ${item.title}. Expected evidence: ${item.expected} (${item.check ?? item.proof}).`).join('\n') + '\n';
+}
 export const NOTES = {
   noAgents: 'No agents yet. Create an agent or add a ready team in Agents.',
   teamStart: (project: string, dir: string) => `The user started a thread in project ${project} (${dir}). Propose the team.`,
   catalog: (agents: AgentDef[]) => 'Catalog:\n' + agents.filter((a) => a.id !== MANAGER).map((a) => `- ${a.id}: ${a.name}. ${a.description}${a.permissions === 'build' ? ' [can change files]' : ''}`).join('\n'),
   roster: (team: { id: string; name: string }[]) => `Team: ${team.map((a) => `${a.id} (${a.name})`).join(', ')}.`,
   teamApproved: (names: string[]) => `The user approved the team: ${names.join(', ')}. Lead the planning.`,
-  easyPlan: 'This is an easy request: no discussion. Write the short plan now: one phase, or one phase per builder when more than one must change files. End with {"plan":true}.',
+  easyPlan: `This is an easy request: write the short plan now, with one phase per builder who must change files. ${PLAN_BLOCK}`,
+  align: (o: { requirements: RequirementInput[]; request: string; phaseCount: number }) =>
+    `The user updated the request during the build. Return one Ark block {"align":[${REQUIREMENT_SCHEMA}]} with the complete revised list. Keep the ids and details of requirements the user left in scope. Omit a requirement only when the update withdraws or replaces it. Use existing phase indexes from 1 to ${o.phaseCount}. Explain any material changes in the reply. ${REQUIREMENT_RULES}\n` +
+    `Current requirements:\n${JSON.stringify(o.requirements)}\nUser update:\n${o.request}`,
   rolesChanged: 'Roles updated. Go on.',
   boardChanged: 'Board updated. Go on.',
   legacyBuild: "This build used Ark's built-in developer and reviewers, which no longer exist. Send a message and the Head of Staff will pick who continues.",
@@ -95,27 +113,28 @@ export const NOTES = {
   waive: (kind: ReviewKind) => `No agent on this thread is set to do the ${kind} review. Allow builds this thread without it. Deny keeps the plan waiting: create a reviewer in Agents, then ask the Head of Staff to pick it.`,
   invalid: (error: string) => `Your reply had no valid Ark block (${error}). Reply again, ending with one valid Ark block.`,
   budget: `${PLANNING_BUDGET} agent turns without a plan. Write the user a short summary of where the discussion stands and ask how to continue.`,
-  autoBudget: `${PLANNING_BUDGET} agent turns without a plan. Synthesize the team's work now: produce a complete plan with numbered phase headings and a plan block, or ask the user about one specific unresolved blocker. Do not delegate more turns.`,
+  autoBudget: `${PLANNING_BUDGET} agent turns without a plan. Synthesize the team's work now: produce a complete plan with numbered phase headings and a plan block, or ask the user about one specific unresolved blocker. Do not delegate more turns. ${PLAN_BLOCK}`,
   rerouted: (name: string) => `Claude is at ${SWITCH_AT}% or more of a usage window: ${name} runs on Codex.`,
-  handoff: `Your session is getting long. Write a handoff for yourself: what the thread is about, what was decided and why, what is open (blockers with their evidence), and your next step. Ark starts you in a fresh session from it. No Ark block.`,
+  handoff: `Your session is getting long. Write a handoff for yourself: what the thread is about, what was decided and why, what is open (blockers with their evidence), attempts and their causes, applicable constraints and denials, and your next step. Ark starts you in a fresh session from it. No Ark block.`,
   handedOff: (from: string) => `${from} gave you the floor: answer what they asked above. Say what you found, with evidence, and any blocker plainly.`,
   relayLimit: 'The team has handed the floor around several times. As Head of Staff, decide the next step: give the floor to one specialist with a clear question, write up what is settled, or ask the user about a real blocker.',
   worktreeDirty: (paths: string[]) =>
     `The worktree has changes that are not part of this build (${paths.slice(0, 5).join(', ')}${paths.length > 5 ? ` and ${paths.length - 5} more` : ''}). Commit or discard them in Git first, so Ark's automatic commits hold only the build's work.`,
   /** `denied`: the thread may not run project code (not Full, not allowed), so Ark runs none of the checks. */
-  develop: (o: { plan: string; index: number; total: number; phase: string; done: string[]; branch: string; worktree: string; setup: string[]; checks: string[]; denied?: boolean }) =>
+  develop: (o: { plan: string; index: number; total: number; phase: string; done: string[]; branch: string; worktree: string; setup: string[]; checks: string[]; denied?: boolean; requirements?: RequirementInput[] }) =>
     `You start phase ${o.index + 1}/${o.total}. Plan file: ${o.plan}. Worktree: ${o.worktree}. Branch: ${o.branch}.\n` +
     (o.done.length ? `Earlier phases:\n${o.done.map((d) => `- ${d}`).join('\n')}\n` : '') +
     `This phase:\n${o.phase}\n` +
-    o.setup.map((h) => `${h}\n`).join('') +
-    (o.checks.length && o.denied
+    requirementNotes(o.requirements) +
+    (o.denied ? '' : o.setup.map((h) => `${h}\n`).join('')) +
+    (o.denied
       ? `${DEVELOP_DENIED}\n`
       : o.checks.length
       ? `Ark runs these checks after your turn, from the worktree root: ${o.checks.map((c) => (/^\w+$/.test(c) ? `npm run ${c}` : c)).join(', ')}. Run them yourself first, with exactly these commands, and fix what fails.\n`
-      : 'Ark found no checks to run for this project: run its tests yourself and report the output.\n') +
+      : 'Ark has no project checks available for this phase. Report which requirements still need check evidence.\n') +
     'Do not commit: Ark commits.',
   checksFailed: (results: CheckResult[]) =>
-    'These checks failed. Fix them; Ark re-runs the checks.\n' +
+    'These checks failed. Compare the output against the expected result and isolate the cause. If the same cause is already in the attempt history, test a different hypothesis before fixing it. Ark re-runs the checks.\n' +
     results.filter((r) => !r.ok).map((r) => `- ${r.script}:\n${r.tail}`).join('\n'),
   // Project code consent: the approval card's tool and detail ("Developer wants to use this repository's code"), and the
   // checks note after a denial. The copy must say the repository's code runs with the user's permissions.
@@ -127,17 +146,19 @@ export const NOTES = {
   fix: 'The reviewers asked for changes (their findings are above). Fix them; Ark re-runs the checks and the reviews.',
   userFix: 'The user replied (above). Continue the phase.',
   /** A fresh reviewer reads no transcript: the user's requests and the builder's report come with the phase and its diff. */
-  review: (o: { kind: 'code' | 'security'; phase: string; diff: string; worktree: string; requests?: string[]; requestsIncomplete?: boolean; outcome?: string }) =>
+  review: (o: { kind: 'code' | 'security'; phase: string; diff: string; worktree: string; requests?: string[]; requestsIncomplete?: boolean; outcome?: string; requirements?: RequirementInput[]; denied?: boolean }) =>
     `Do a ${o.kind} review of this phase.\n` +
     (o.requests?.length ? `The user's requests, oldest first:\n${o.requests.map((r) => `- ${cut(r, REQUEST_MAX)}`).join('\n')}\n` : '') +
     (o.requestsIncomplete ? 'Some user requests were omitted or truncated to fit the review context. Do not approve without the complete requirements: report this as a finding and ask the Head of Staff for them.\n' : '') +
     `Phase:\n${o.phase}\n` +
+    requirementNotes(o.requirements) +
+    (o.denied ? `${DEVELOP_DENIED}\n` : '') +
     (o.outcome ? `The builder's report:\n${cut(o.outcome, OUTCOME_MAX)}\n` : '') +
     'Diff:\n' +
     (o.diff === '' ? '(no changes in this phase)' : o.diff.slice(0, DIFF_MAX)) +
     (o.diff.length > DIFF_MAX ? `\nThe diff was cut at ${DIFF_MAX} characters: read the changed files in ${o.worktree}.` : ''),
   blocked: (o: { phase: string; points: string[] }) =>
-    `Phase "${o.phase}" is blocked after 2 rounds. Open points:\n${o.points.map((p) => `- ${p}`).join('\n')}\nAsk the user how to continue, with one ask block.`,
+    `Phase "${o.phase}" is blocked after 2 rounds. Open points:\n${o.points.map((p) => `- ${p}`).join('\n')}\nDescribe what is verified and what is missing. If progress requires a specific user decision, ask it with one ask block and explain what the answer would unblock.`,
   summary: (o: { branch: string; phases: { title: string; notes: number; commit?: string }[]; tokens: string[]; quality?: string[]; windows: string[]; git?: string[] }) =>
     `The build is finished. Write the user a short summary: what was built, the branch, the review notes, the manual checks the team left for the user, the tokens below. No Ark block.\nBranch: ${o.branch}\n` +
     o.phases.map((p) => `- ${p.title}: ${p.notes} review notes${p.commit ? `, commit ${p.commit}` : ''}`).join('\n') +
@@ -175,6 +196,10 @@ const MAX_CHOICE = 60;
 const MAX_FINDINGS = 20;
 const MAX_FINDING = 2000;
 const fail = (error: string) => ({ error: `ark block: ${error}` });
+const CONTROL_KEYS = ['team', 'next', 'ask', 'plan', 'review', 'roles', 'git', 'align', 'delegate'] as const;
+type ControlKey = (typeof CONTROL_KEYS)[number];
+type ParsedControl = { control: Control } | { error: string };
+const validId = (id: unknown): id is string => typeof id === 'string' && id === id.trim() && AGENT_ID_RE.test(id);
 
 function parseRoles(o: Record<string, unknown>): { roles: Partial<Roles> } | { error: string } {
   const roles: Partial<Roles> = {};
@@ -208,14 +233,53 @@ function toControl(json: string): { control?: Control; board?: BoardOp[] } | { e
   if (o.board !== undefined) {
     try { board = boardOps(o.board); } catch (e) { return fail(e instanceof Error ? e.message : 'invalid board'); }
   }
-  const kinds = ['team', 'next', 'ask', 'plan', 'review', 'roles', 'git'].filter((k) => o[k] !== undefined);
+  const kinds = CONTROL_KEYS.filter((k) => o[k] !== undefined);
   if (!kinds.length && board) return { board };
-  if (kinds.length !== 1) return fail('use exactly one of team, next, ask, plan, review, roles');
+  if (kinds.length !== 1) return fail(`use exactly one of ${CONTROL_KEYS.join(', ')}`);
   const parsed = toKind(o, kinds[0]);
   return board && 'control' in parsed ? { ...parsed, board } : parsed;
 }
 
-function toKind(o: Record<string, unknown>, kind: string): { control: Control } | { error: string } {
+function parseReview(o: Record<string, unknown>): ParsedControl {
+  const pass = o.review === 'pass';
+  const findings = pass ? [] : o.findings;
+  if (!pass && !(o.review === 'changes' && Array.isArray(findings) && findings.length >= 1 && findings.length <= MAX_FINDINGS
+      && findings.every((x) => typeof x === 'string' && x.trim() !== '' && x.length <= MAX_FINDING))) {
+    return fail(`review must be "pass", or "changes" with 1 to ${MAX_FINDINGS} findings`);
+  }
+  const control = { kind: 'review' as const, pass, findings: findings as string[] };
+  if (o.verified === undefined) return { control };
+  if (!Array.isArray(o.verified)) return fail('verified must be a list of requirement ids and evidence details');
+  const verified: { id: string; detail: string }[] = [];
+  const seen = new Set<string>();
+  for (const raw of o.verified) {
+    const item = obj(raw);
+    const id = item?.id;
+    const detail = str(item?.detail)?.trim();
+    if (!validId(id) || !detail || detail.length > MAX_FINDING) return fail(`each verified requirement needs an id and 1 to ${MAX_FINDING} characters of evidence`);
+    if (seen.has(id)) return fail(`duplicate verified requirement id ${id}`);
+    seen.add(id);
+    verified.push({ id, detail });
+  }
+  return { control: { ...control, verified } };
+}
+
+function parseDelegate(value: unknown): ParsedControl {
+  const payload = obj(value);
+  const agent = payload?.agent;
+  const mode = payload?.mode;
+  const task = str(payload?.task)?.trim();
+  const requirements = payload?.requirements;
+  if (!validId(agent) || (mode !== 'consult' && mode !== 'notify') || !task || task.length > MAX_FINDING) {
+    return fail(`delegate needs a team agent id, consult or notify mode and a task of 1 to ${MAX_FINDING} characters`);
+  }
+  if (!Array.isArray(requirements) || !requirements.length || !requirements.every(validId) || new Set(requirements).size !== requirements.length) {
+    return fail('delegate needs a nonempty list of distinct requirement ids');
+  }
+  return { control: { kind: 'delegate', agent, mode, task, requirements } };
+}
+
+function toKind(o: Record<string, unknown>, kind: ControlKey): ParsedControl {
   switch (kind) {
     case 'git':
       return o.git === 'commit' || o.git === 'merge' || o.git === 'push' ? { control: { kind: 'git', action: o.git } } : fail('git must be commit, merge or push');
@@ -259,16 +323,20 @@ function toKind(o: Record<string, unknown>, kind: string): { control: Control } 
       if (o.routine !== undefined && typeof o.routine !== 'boolean') return fail('routine must be a boolean');
       return { control: { kind: 'ask', question, choices, ...(o.routine === true && { routine: true }) } };
     }
-    case 'review': {
-      if (o.review === 'pass') return { control: { kind: 'review', pass: true, findings: [] } };
-      const f = o.findings;
-      const ok = o.review === 'changes' && Array.isArray(f) && f.length >= 1 && f.length <= MAX_FINDINGS
-        && f.every((x) => typeof x === 'string' && x.trim() !== '' && x.length <= MAX_FINDING);
-      return ok ? { control: { kind: 'review', pass: false, findings: f as string[] } }
-        : fail(`review must be "pass", or "changes" with 1 to ${MAX_FINDINGS} findings`);
+    case 'review':
+      return parseReview(o);
+    case 'delegate':
+      return parseDelegate(o.delegate);
+    case 'align': {
+      const parsed = parseRequirements(o.align, true);
+      return 'error' in parsed ? fail(parsed.error) : { control: { kind: 'align', requirements: parsed.items } };
     }
-    default:
-      return o.plan === true ? { control: { kind: 'plan' } } : fail('plan must be true');
+    case 'plan': {
+      if (o.plan !== true) return fail('plan must be true');
+      if (o.requirements === undefined) return { control: { kind: 'plan' } };
+      const parsed = parseRequirements(o.requirements);
+      return 'error' in parsed ? fail(parsed.error) : { control: { kind: 'plan', requirements: parsed.items } };
+    }
   }
 }
 
@@ -322,7 +390,8 @@ export function formatForAgent(
       const ask = m.control?.kind === 'ask' ? `\n(asked the user: ${m.control.question})` : '';
       const c = m.control;
       const review = c?.kind !== 'review' ? '' : c.pass ? '\n(review: pass)' : `\n(findings:\n${c.findings.map((f) => `- ${f}`).join('\n')})`;
-      lines.push(`[${nameOf(m.agent)}] ${m.text}${ask}${review}`);
+      const verified = c?.kind === 'review' && c.verified?.length ? `\n(review evidence:\n${c.verified.map(({ id, detail }) => `- ${id}: ${detail}`).join('\n')})` : '';
+      lines.push(`[${nameOf(m.agent)}] ${m.text}${ask}${review}${verified}`);
     } else if (m.kind === 'user') lines.push(`[User] ${m.text}${attached(m.attachments, readText)}`);
     else if (m.kind === 'note') lines.push(`[Ark] ${m.text}`);
     else if (m.kind === 'reaction') {

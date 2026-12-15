@@ -15,6 +15,7 @@ import { claudeImportProblem, claudeProjectRules, codexProjectRules } from './en
 import type { EngineSession } from './engines/session';
 import { buildSkillFolder, threadStyleInstructions, type SkillEntry } from './skills';
 import { workspace } from './threads/workspace';
+import { buildExcluded } from './threads/requirements';
 
 export type RunnerDeps = {
   catalog: Pick<Catalog, 'get'>;
@@ -61,7 +62,7 @@ export class AgentRunner {
    * `projectCode`: the user allowed the repository's checks in this thread, so a Claude build session may run them without a card.
    * `choice`: the engine, model and effort the user picked after a usage limit; it replaces the agent's own setting.
    */
-  async startAgent(def: AgentDef, projectDir: string, permissions: Permissions = 'read-only', permissionMode: PermissionMode = 'ask', preferredEngine?: EngineId, projectCode = false, choice?: LimitChoice): Promise<ChatStarted> {
+  async startAgent(def: AgentDef, projectDir: string, permissions: Permissions = 'read-only', permissionMode: PermissionMode = 'ask', preferredEngine?: EngineId, projectCode = false, choice?: LimitChoice, excludedBuilds: string[] = []): Promise<ChatStarted> {
     const agent: AgentDef = choice ? { ...def, engine: { kind: 'model', engine: choice.engine, model: choice.model } } : def;
     const engines = await this.deps.engines();
     if (this.stopping) throw new Error('Ark is closing');
@@ -113,7 +114,7 @@ export class AgentRunner {
         session = this.deps.startClaude({
           exe,
           cwd: projectDir,
-          args: claudeArgs({ model, effort: choice?.effort, roleFile, pluginDir, permissions, permissionMode, checks: permissions === 'build' && projectCode ? workspace.checkCommands(projectDir) : [] }),
+          args: claudeArgs({ model, effort: choice?.effort, roleFile, pluginDir, permissions, permissionMode, checks: permissions === 'build' && projectCode ? workspace.checkCommands(projectDir).filter((cmd) => !buildExcluded(cmd, excludedBuilds)) : [] }),
           env: claudeEnv(this.deps.env()),
           expectedFolders: [],
           forbidden,
