@@ -182,21 +182,24 @@ export function ApprovalCard({ m, name, pending, decision, busy, answer }: {
  * A usage limit stopped an agent. While pending: pick the engine, model and effort, edit the ready prompt, open the resume
  * notes, then continue on the new model or wait for the reset. After that the card only says what stopped.
  */
-export function LimitCard({ m, name, pending, busy, onContinue, onWait, onOpen }: {
+export function LimitCard({ m, name, pending, busy, onContinue, onWait, onOpen, allowCodex = true }: {
+  allowCodex?: boolean;
   m: Extract<ThreadMessage, { kind: 'limit' }>; name: string; pending: boolean; busy: boolean;
   onContinue: (choice: LimitChoice, prompt: string) => void; onWait: () => void; onOpen: () => void;
 }) {
-  const [engine, setEngine] = useState<EngineId>(m.suggestion.engine);
+  const [selected, setEngine] = useState<EngineId>(m.suggestion.engine);
   const [model, setModel] = useState(m.suggestion.model);
   const [effort, setEffort] = useState(m.suggestion.effort);
   const [prompt, setPrompt] = useState(m.prompt);
   const [codex, setCodex] = useState<string[]>([]);
+  const offerCodex = allowCodex && m.engines.includes('codex');
+  const engine = offerCodex ? selected : 'claude';
   useEffect(() => {
-    if (pending && m.engines.includes('codex')) window.ark.engines.codexModels().then(setCodex, () => setCodex([]));
-  }, [pending, m.engines]);
+    if (pending && offerCodex) window.ark.engines.codexModels().then(setCodex, () => setCodex([]));
+  }, [pending, offerCodex]);
   const models = (e: EngineId) => (e === 'claude' ? ['haiku', 'sonnet', 'opus'] : codex);
-  const picked = model || models(engine)[0] || ''; // a Codex suggestion without a model takes the first Codex lists
-  const options = m.engines.flatMap((e) => models(e).map((id) => ({ value: `${e}:${id}`, label: `${ENGINE_LABEL[e]} - ${id}` })));
+  const picked = selected === engine ? model || models(engine)[0] || '' : '';
+  const options = m.engines.filter((e) => e !== 'codex' || offerCodex).flatMap((e) => models(e).map((id) => ({ value: `${e}:${id}`, label: `${ENGINE_LABEL[e]} - ${id}` })));
   const pick = (v: string) => {
     const [e, id] = [v.slice(0, v.indexOf(':')) as EngineId, v.slice(v.indexOf(':') + 1)];
     setEngine(e);
@@ -214,7 +217,7 @@ export function LimitCard({ m, name, pending, busy, onContinue, onWait, onOpen }
             <Select inset label="Continue with" value={`${engine}:${picked}`} placeholder="Pick a model" onChange={pick} options={options} />
             <Select inset label="Effort" value={effort} onChange={setEffort} options={EFFORTS[engine].map((e) => ({ value: e, label: `${e} effort` }))} />
           </div>
-          {!m.engines.includes('codex') && <p className="mt-1 text-meta text-muted">A builder moves to Codex only in Full access: Codex cannot ask before it runs a command.</p>}
+          {!offerCodex && <p className="mt-1 text-meta text-muted">A builder moves to Codex only in Full access: Codex cannot ask before it runs a command.</p>}
           <label className="mt-1.5 flex flex-col gap-0.5"><span className="text-meta text-muted">Prompt to continue with</span>
             <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={4} className="control-inset min-w-0 resize-y rounded-sm border border-border bg-primary px-1.5 py-1 text-body text-neutral-light" />
           </label>

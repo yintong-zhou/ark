@@ -94,6 +94,7 @@ const api: ArkApi = {
     open: (id) => ipcRenderer.invoke('threads:open', id),
     create: (projectId, text, files, mode) => ipcRenderer.invoke('threads:create', projectId, text, files, mode),
     setPermissionMode: (id, mode) => ipcRenderer.invoke('threads:set-permission-mode', id, mode),
+    setAgentPermissionMode: (id, agent, mode) => ipcRenderer.invoke('threads:set-agent-permission-mode', id, agent, mode),
     send: (id, text, files) => ipcRenderer.invoke('threads:send', id, text, files),
     attachment: (id, file) => ipcRenderer.invoke('threads:attachment', id, file),
     approveTeam: (id, agentIds) => ipcRenderer.invoke('threads:approve-team', id, agentIds),

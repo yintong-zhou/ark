@@ -29,7 +29,17 @@ test('an open approval card reads Waiting for approval, whatever the engine did 
   expect(out).not.toContain('Running a command');
 });
 
-test('nothing is shown unless the thread is running with a speaker', () => {
+test('Ark work shows the current phase and its own timer, including when waiting for consent', () => {
+  const build = { current: 1, phases: [{ step: 'done' }, { step: 'develop' }] } as Thread['build'];
+  const t = running({ speaking: undefined, phase: 'build', build });
+  const activity = { action: 'checks', since: 32_000 } as const;
+  const out = html(t, activity);
+  for (const label of ['Phase 2/2', 'Ark', 'Running checks', '0:10']) expect(out).toContain(label);
+  expect(html({ ...t, approvals: [4] }, activity)).toContain('Waiting for approval');
+  expect(html({ ...t, status: 'idle' }, activity)).toBe('');
+});
+
+test('nothing is shown without a speaker or Ark activity', () => {
   expect(html(running({ status: 'waiting' }))).toBe('');
   expect(html(running({ status: 'idle', speaking: undefined }))).toBe('');
   expect(html(running({ speaking: undefined }))).toBe('');

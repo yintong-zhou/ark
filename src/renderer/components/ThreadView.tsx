@@ -20,6 +20,7 @@ import { Segments } from './Bar';
 import { TaskBoard } from './TaskBoard';
 import { ICON_BUTTON } from './ui';
 import { modeOf } from '@shared/permissions';
+import { canResumeOnCodex } from '@shared/roles';
 import { PermissionSelect } from './PermissionSelect';
 import { ThreadGit } from './ThreadGit';
 
@@ -66,7 +67,7 @@ export function ThreadView({ thread, messages, agents, tags, onTag, onLink }: Pr
   // keep the latest message and the composer in view
   useEffect(() => {
     end.current?.scrollIntoView?.({ block: 'end' });
-  }, [messages.length, board, thread.speaking]); // the progress row at the end appears when an agent starts
+  }, [messages.length, board]);
 
   const name = (id: string) => agents.find((a) => a.id === id)?.name ?? id;
   const card = actionable(thread, messages);
@@ -98,16 +99,12 @@ export function ThreadView({ thread, messages, agents, tags, onTag, onLink }: Pr
   };
 
   const progress = threadProgress(thread);
-  const status = thread.speaking
-    ? `${name(thread.speaking)} is working`
-    : thread.waitingOn
-      ? `${name(thread.waitingOn)} is waiting for you`
-      : thread.status === 'error'
-        ? 'Something went wrong. Send a message to continue'
-        : AT_REST[thread.phase];
-
-  const tone = thread.status === 'error' || thread.waitingOn ? 'warn' : thread.speaking ? 'live' : 'idle';
-  const chip = board ? 'Tasks' : thread.status === 'error' ? `${PHASE[thread.phase]} interrupted` : thread.waitingOn ? 'Your turn' : thread.speaking ? `${PHASE[thread.phase]} running` : PHASE[thread.phase];
+  const status = thread.waitingOn
+    ? `${name(thread.waitingOn)} is waiting for you`
+    : thread.status === 'error' ? 'Something went wrong. Send a message to continue'
+    : thread.status === 'idle' && thread.phase !== 'done' ? 'Paused. Send a message to continue' : AT_REST[thread.phase];
+  const tone = thread.status === 'error' || thread.waitingOn ? 'warn' : 'idle';
+  const chip = thread.status === 'error' ? `${PHASE[thread.phase]} interrupted` : thread.waitingOn ? 'Your turn' : PHASE[thread.phase];
 
   // Only these kinds are drawn, so a kind added later stays hidden until it gets a card. A reaction sits under its
   // message and a decision shows on its approval card.
@@ -124,8 +121,10 @@ export function ThreadView({ thread, messages, agents, tags, onTag, onLink }: Pr
           <div className="flex min-w-0 flex-1 flex-col gap-[6px]">
             <h1 className="text-title [text-wrap:pretty]">{thread.title}</h1>
             <div className="flex flex-wrap items-center gap-1 text-[12.5px]">
-              <StatusChip tone={tone}>{chip}</StatusChip>
-              {!board && <span className="text-text-2">{status}</span>}
+              <ProgressRow thread={thread} agents={agents}>
+                <StatusChip tone={tone}>{chip}</StatusChip>
+                <span className="text-text-2">{status}</span>
+              </ProgressRow>
             </div>
           </div>
           <div className="no-drag flex shrink-0 items-center gap-[6px]">
@@ -138,7 +137,7 @@ export function ThreadView({ thread, messages, agents, tags, onTag, onLink }: Pr
         {progress && (
           <div className="flex items-center gap-[14px]">
             <div className="min-w-0 flex-1"><Segments total={progress.total} pct={progress.pct} label={`Thread progress: ${progress.label}`} /></div>
-            <span className="shrink-0 whitespace-nowrap font-mono text-[11px] text-text-2">{/task/.test(progress.label) ? 'TASKS' : 'PHASE'} {progress.done}/{progress.total} · {progress.pct}%</span>
+            <span className="shrink-0 whitespace-nowrap font-mono text-[11px] text-text-2">{/task/.test(progress.label) ? 'TASKS' : 'BUILT'} {progress.done}/{progress.total} · {progress.pct}%</span>
           </div>
         )}
       </header>
@@ -177,6 +176,7 @@ export function ThreadView({ thread, messages, agents, tags, onTag, onLink }: Pr
                 <motion.li key={m.seq} {...arrives(m)} className="mt-[26px] pl-[46px] first:mt-0">
                   <LimitCard
                     m={m}
+                    allowCodex={canResumeOnCodex(thread, m.agent)}
                     name={name(m.agent)}
                     pending={thread.limitCard === m.seq}
                     busy={answering}
@@ -193,6 +193,7 @@ export function ThreadView({ thread, messages, agents, tags, onTag, onLink }: Pr
             const parts = m.kind === 'agent' ? nameParts(author, agents.find((a) => a.id === m.agent)) : { alias: 'You' };
             const model = m.kind === 'agent' ? m.model || lastModel(messages, m.agent) : undefined;
             const mood = m.kind === 'agent' ? reactions.get(m.seq) : undefined;
+            const actions = m.kind === 'agent' && <Mood current={mood} react={(e) => run(() => window.ark.threads.react(thread.id, m.seq, e))} />;
             return (
               <motion.li key={m.seq} {...arrives(m)} className={`group relative flex gap-[14px] ${first ? 'mt-[26px] first:mt-0' : 'mt-1'}`}>
                 {mine && <span aria-hidden className="absolute inset-y-0 -left-2 w-[2px] bg-accent-ink" />}
@@ -208,13 +209,18 @@ export function ThreadView({ thread, messages, agents, tags, onTag, onLink }: Pr
                 <div className="min-w-0 flex-1">
                   {first && (
                     <div className="mb-1 flex flex-wrap items-baseline gap-1">
-                      <span className="font-semibold text-secondary">{parts.alias}</span>
-                      {parts.role && <span className="text-[13px] text-muted">{parts.role}</span>}
+                      <span className="min-w-0 max-w-full truncate font-semibold text-secondary" title={parts.alias}>{parts.alias}</span>
+                      {parts.role && <span className="min-w-0 max-w-full truncate text-[13px] text-muted" title={parts.role}>{parts.role}</span>}
                       <time dateTime={new Date(m.at).toISOString()} className="shrink-0 whitespace-nowrap font-mono text-[11px] text-muted">{clock(m.at)}</time>
-                      {model && (
-                        <span className="ml-auto inline-flex items-center gap-[4px] self-center rounded-full border border-border px-1 py-[2px] font-mono text-[10.5px] leading-[14px] text-text-2" title={model}>
-                          <ModelMark model={model} />
-                          {m.kind === 'agent' && m.engine ? `${m.engine === 'codex' ? 'codex' : 'claude'} · ` : ''}{shortModel(model)}
+                      {actions && (
+                        <span className="ml-auto inline-flex max-w-full items-center gap-1 self-center">
+                          {model && (
+                            <span className="inline-flex min-w-0 items-center gap-[4px] rounded-full border border-border px-1 py-[2px] font-mono text-[10.5px] leading-[14px] text-text-2" title={model}>
+                              <ModelMark model={model} />
+                              <span className="truncate">{m.kind === 'agent' && m.engine ? `${m.engine} · ` : ''}{shortModel(model)}</span>
+                            </span>
+                          )}
+                          {actions}
                         </span>
                       )}
                     </div>
@@ -247,13 +253,12 @@ export function ThreadView({ thread, messages, agents, tags, onTag, onLink }: Pr
                     </div>
                   )}
                 </div>
-                {m.kind === 'agent' && <Mood current={mood} react={(e) => run(() => window.ark.threads.react(thread.id, m.seq, e))} />}
+                {!first && actions}
               </motion.li>
             );
           })}
         </ol>
         {notes.length > 0 && <SystemLog notes={notes} failed={thread.status === 'error'} />}
-        <ProgressRow thread={thread} agents={agents} />
         <div ref={end} />
        </div>
       </div>}
@@ -307,10 +312,10 @@ function Body({ text, agents, onTag, onLink }: { text: string; agents: AgentDef[
   return <Markdown text={text} leaf={leaf} onLink={onLink} />;
 }
 
-/** The two reactions, shown over the message on hover or focus. */
+/** Keep the same space on hover and keyboard focus, including for grouped replies. */
 function Mood({ current, react }: { current: Reaction | undefined; react: (e: Reaction) => void }) {
   return (
-    <div className="surface-card absolute -top-1 right-3 flex rounded-sm bg-surface p-[2px] opacity-0 focus-within:opacity-100 group-hover:opacity-100">
+    <span className="inline-flex shrink-0 self-start rounded-sm bg-surface p-[2px] opacity-0 focus-within:opacity-100 group-hover:opacity-100">
       {(['👍', '👎'] as const).map((e) => (
         <button
           key={e}
@@ -322,7 +327,7 @@ function Mood({ current, react }: { current: Reaction | undefined; react: (e: Re
           <StateIcon kind={e === '👍' ? 'good' : 'bad'} className="size-[14px]" />
         </button>
       ))}
-    </div>
+    </span>
   );
 }
 

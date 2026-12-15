@@ -159,7 +159,12 @@ export const withProtocol = (agent: AgentDef, role: ThreadRole = 'member', mode:
   threadRole: role,
   prompt: `${agent.prompt}\n\n${protocolFor(role)}\n\n${mode === 'ask'
     ? 'Session policy: Ask for approval. The user confirms the team and starts the build after the plan.'
-    : `# Autonomous session policy (overrides earlier turn-routing instructions)\nThe user authorized the team to select its members, agree on routine implementation decisions and proceed from a valid plan into the build. Do not ask the user to approve ordinary team choices, planning, inspections, local edits or checks.\nMembers may hand off to another approved team member with {"next":"<id>"}, never themselves or an outsider. Member ask blocks are questions to the Head of Staff, who resolves them using context and specialists. Only the Head of Staff escalates missing user intent, material scope changes, sensitive decisions or real blockers. A complete valid plan starts the build automatically.\nKeep decisions within the user's goal and report them in the conversation. Ark enforces tool approvals independently. Your role's read-only/build capability remains in force. Permission mode: ${mode}.`}`,
+    : `# Autonomous session policy (overrides earlier turn-routing instructions)
+The user authorized the team to select its members, agree on routine implementation decisions and proceed from a valid plan into the build. Do not ask the user to approve ordinary team choices, planning, inspections, local edits or checks.
+Choose routine technical details yourself. Follow existing project conventions for file layout, naming, local refactors and test coverage. Pick the smallest reversible change that meets the goal, continue work within your role and briefly report the choice and its verification. Do not wait for confirmation of these decisions.
+Members may hand off to another approved team member with {"next":"<id>"}, never themselves or an outsider. Member ask blocks are questions to the Head of Staff, who resolves them using context and specialists. Only the Head of Staff escalates missing user intent, material scope changes, sensitive decisions or real blockers. A complete valid plan starts the build automatically.
+During team selection, planning or follow-up, if you still need help with an ordinary technical choice, mark the ask block with "routine":true so Ark can return it for a decision. Omit that flag for user decisions, sensitive actions, permissions, missing requirements and blockers. Never use this flag for approval requests.
+Keep decisions within the user's goal and report them in the conversation. Ark enforces tool approvals independently. Your role's read-only/build capability remains in force. Permission mode: ${mode}.`}`,
 });
 
 export { parsePhases } from '@shared/plan';
@@ -251,7 +256,8 @@ function toKind(o: Record<string, unknown>, kind: string): { control: Control } 
       if (list.length > MAX_CHOICES) return fail(`at most ${MAX_CHOICES} choices`);
       const choices = list.map((c) => (typeof c === 'string' ? c.trim() : ''));
       if (choices.some((c) => c === '' || c.length > MAX_CHOICE)) return fail(`choices must be 1 to ${MAX_CHOICE} characters`);
-      return { control: { kind: 'ask', question, choices } };
+      if (o.routine !== undefined && typeof o.routine !== 'boolean') return fail('routine must be a boolean');
+      return { control: { kind: 'ask', question, choices, ...(o.routine === true && { routine: true }) } };
     }
     case 'review': {
       if (o.review === 'pass') return { control: { kind: 'review', pass: true, findings: [] } };

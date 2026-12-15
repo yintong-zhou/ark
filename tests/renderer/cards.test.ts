@@ -1,9 +1,25 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test } from 'vitest';
-import { PhaseCard, PlanCard } from '../../src/renderer/components/Cards';
+import { LimitCard, PhaseCard, PlanCard } from '../../src/renderer/components/Cards';
 
 const name = (id: string) => ({ dev: 'Forge', ui: 'Gon', rev: 'Orion' })[id] ?? id;
+
+test('lowering a builder mode invalidates a previously suggested Codex model on the limit card', () => {
+  const html = renderToStaticMarkup(createElement(LimitCard, {
+    name: 'Forge', pending: true, busy: false, allowCodex: false,
+    m: {
+      kind: 'limit', seq: 1, at: 1, agent: 'dev', engine: 'claude', engines: ['claude', 'codex'],
+      detail: 'Limit reached', file: 'resume.md', prompt: 'Continue',
+      suggestion: { engine: 'codex', model: 'gpt-6', effort: 'high' },
+    },
+    onContinue: () => {}, onWait: () => {}, onOpen: () => {},
+  }));
+  expect(html).toContain('only in Full access');
+  expect(html).not.toContain('gpt-6');
+  expect(html).toMatch(/<button[^>]*disabled=""[^>]*>[^]*?Continue with model/);
+});
+
 const plan = '## Phase 1: API (@dev)\na\n## Phase 2: UI (@ui)\nb\n## Phase 3: Docs\nc';
 
 test('the plan card says who builds each phase and who reviews', () => {

@@ -26,7 +26,7 @@ export function afterReply(
   // Replies only matter while the team forms, plans or follows up on a finished build; the build never loops here.
   if (t.phase !== 'team' && !talks(t)) return { thread: t, step: { do: 'idle' } };
   const isManager = from === MANAGER;
-  const auto = autonomous(t);
+  const auto = autonomous(t, from);
   // 1. The budget summary: the manager's reply waits for the user, whatever it says.
   if (isManager && t.summarizing) return {
     thread: { ...t, summarizing: false },
@@ -59,6 +59,11 @@ export function afterReply(
     else { thread = { ...thread, relay }; step = { do: 'turn', agent: control.agent, note: NOTES.handedOff(from), ...(control.level ? { level: control.level } : {}) }; }
   }
   else if (isManager && control?.kind === 'next') step = { do: 'turn', agent: control.agent, ...(control.level ? { level: control.level } : {}) };
+  else if (auto && control?.kind === 'ask' && control.routine && !t.retried && !interrupt) {
+    // One technical decision, bounded by the existing correction and planning budgets.
+    thread = { ...thread, retried: true };
+    step = { do: 'turn', agent: from, note: `Decide this routine detail using project conventions, report the choice and continue within your role. If genuinely blocked, ask without the routine flag. Question: ${control.question}` };
+  }
   else if (auto && !isManager && control?.kind === 'ask') step = { do: 'turn', agent: MANAGER, note: `Resolve this team question using the context or another specialist. Ask the user only for a sensitive decision, missing intent or a real blocker: ${control.question}` };
   else if (control?.kind === 'ask' || control?.kind === 'plan' || (isManager && control?.kind === 'team')) step = { do: 'wait' };
   else if (isManager && boardOnly && !control) step = { do: 'turn', agent: MANAGER, note: NOTES.boardChanged }; // board edits alone: the Head goes on
@@ -75,8 +80,8 @@ export function afterReply(
 
   // 5. The planning budget: the manager summarizes and asks the user.
   if (talks(thread) && step.do === 'turn' && thread.agentTurns >= PLANNING_BUDGET) {
-    step = { do: 'turn', agent: MANAGER, note: auto ? NOTES.autoBudget : NOTES.budget };
-    thread = { ...thread, summarizing: true };
+    step = { do: 'turn', agent: MANAGER, note: autonomous(thread, MANAGER) ? NOTES.autoBudget : NOTES.budget };
+    thread = { ...thread, summarizing: true, retried: false };
   }
   return { thread, step };
 }

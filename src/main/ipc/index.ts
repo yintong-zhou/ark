@@ -360,6 +360,8 @@ export function registerIpc({ win, usage, history, statusline, userData, catalog
     return conductor.create(uuid(projectId, 'project'), textOrFiles(text, f), f, mode === undefined ? 'auto' : permissionMode(mode));
   });
   handle('threads:set-permission-mode', (id, mode) => conductor.setPermissionMode(uuid(id, 'thread'), permissionMode(mode)));
+  handle('threads:set-agent-permission-mode', (id, agent, mode) =>
+    conductor.setAgentPermissionMode(uuid(id, 'thread'), agentId(agent), mode === null ? null : permissionMode(mode)));
   handle('threads:send', (id, text, files) => {
     const f = uploads(files);
     conductor.send(uuid(id, 'thread'), textOrFiles(text, f), f);
