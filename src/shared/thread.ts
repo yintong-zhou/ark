@@ -64,7 +64,7 @@ export type Control =
   | { kind: 'team'; picks: TeamPick[]; leftOut: string; difficulty?: Difficulty; roles?: Roles }
   | { kind: 'roles'; roles: Partial<Roles> }
   | { kind: 'next'; agent: string; level?: Level }
-  | { kind: 'ask'; question: string; choices: string[] }
+  | { kind: 'ask'; question: string; choices: string[]; routine?: boolean }
   | { kind: 'git'; action: 'commit' | 'merge' | 'push' }
   | { kind: 'plan' }
   | { kind: 'review'; pass: boolean; findings: string[] };
@@ -88,6 +88,7 @@ export type Thread = {
   id: string; projectId: string; title: string; createdAt: number;
   phase: Phase; status: ThreadStatus;
   permissionMode?: PermissionMode;    // absent on legacy threads: ask
+  agentPermissionModes?: Record<string, PermissionMode>; // missing keys inherit the thread's mode
   projectCode?: 'allowed' | 'denied'; // the user's answer to running the repository's checks; absent = not asked yet
   assignments?: Record<string, EngineAssignment>; // actual engine/model, including across restarts
   tags?: string[];                   // labels the user wrote as #tag, kept on the thread

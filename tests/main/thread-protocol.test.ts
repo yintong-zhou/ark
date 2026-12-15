@@ -61,6 +61,15 @@ test('formatForAgent shows an ask and cuts long reaction quotes', () => {
 
 const agent = (id: string): AgentDef => ({ id, name: id, description: 'd', engine: { kind: 'auto' }, tier: 'light', skills: [], permissions: 'read-only', prompt: 'Base.' });
 const ASK = '\n\nSession policy: Ask for approval. The user confirms the team and starts the build after the plan.';
+test('routine questions require an explicit boolean and only autonomous prompts offer them', () => {
+  expect(parseReply(block({ ask: 'Which pattern?', routine: true })).control).toMatchObject({ kind: 'ask', routine: true });
+  expect(parseReply(block({ ask: 'Confirm?', routine: 'yes' })).error).toMatch(/boolean/);
+  expect(withProtocol(agent('planner')).prompt).not.toContain('"routine":true');
+  for (const mode of ['auto', 'full'] as const) {
+    expect(withProtocol(agent('planner'), 'member', mode).prompt).toContain('Choose routine technical details yourself');
+  }
+});
+
 test('withProtocol appends the manager protocol only to the manager', () => {
   expect(withProtocol(agent(MANAGER), 'head').prompt).toBe('Base.\n\n' + HEAD_PROTOCOL + ASK);
   expect(withProtocol(agent('planner')).prompt).toBe('Base.\n\n' + MEMBER_PROTOCOL + ASK);

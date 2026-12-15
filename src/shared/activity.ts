@@ -1,8 +1,11 @@
 /** What an agent is doing right now, as a category only: never a path, command or tool input. */
 export type ActivityAction = 'thinking' | 'reading' | 'searching' | 'editing' | 'running' | 'other';
 
-/** The live state of a thread's speaking agent. `since` is when its turn started. Transient: never stored. */
-export type ThreadActivity = { agent: string; action: ActivityAction; since: number };
+export type ArkAction = 'starting' | 'preparing' | 'committing' | 'checks' | 'diff' | 'summary';
+/** Transient turn or Ark operation. No synthetic agent IDs or tool inputs. */
+export type ThreadActivity =
+  | { agent: string; action: ActivityAction; since: number }
+  | { agent?: undefined; action: ArkAction; since: number };
 
 const CLAUDE: Record<string, ActivityAction> = {
   Read: 'reading',
@@ -30,7 +33,13 @@ const CODEX: Record<string, ActivityAction | undefined> = {
 /** The category of a Codex item, or undefined when the item is not work (a message). */
 export const codexAction = (itemType: string): ActivityAction | undefined => (itemType in CODEX ? CODEX[itemType] : 'other');
 
-const LABEL: Record<ActivityAction, string> = {
+const LABEL: Record<ActivityAction | ArkAction, string> = {
+  starting: 'Preparing build',
+  preparing: 'Preparing phase',
+  committing: 'Committing changes',
+  checks: 'Running checks',
+  diff: 'Preparing review',
+  summary: 'Preparing summary',
   thinking: 'Thinking',
   reading: 'Reading files',
   searching: 'Searching',
@@ -40,7 +49,7 @@ const LABEL: Record<ActivityAction, string> = {
 };
 
 /** The line shown for an action; an open approval card wins over whatever the engine last did. */
-export const activityLabel = (action: ActivityAction | undefined, awaitingApproval: boolean): string =>
+export const activityLabel = (action: ActivityAction | ArkAction | undefined, awaitingApproval: boolean): string =>
   awaitingApproval ? 'Waiting for approval' : LABEL[action ?? 'other'];
 
 /** m:ss, or h:mm:ss from one hour. */

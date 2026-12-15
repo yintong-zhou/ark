@@ -125,6 +125,19 @@ worktrees and original folder. Running threads are paused. Add the same folder a
   - **Full access**: the builder's tools run without approval prompts, including writes outside the worktree and network
     access. Read-only agents stay read-only in every mode.
   Threads created before this setting existed open as **Ask for approval**.
+- **Individual permissions**: open **Team** and select the mode under an agent's name, including the Head of Staff.
+  **Inherit** follows the thread setting. An individual setting stays with this thread across restarts and can only
+  restrict the thread's current mode. Raising the thread limit restores any saved preference it had limited.
+  Changing the active agent's effective permissions stops its turn and expires its tool requests. Send a message
+  to continue. Changes to other agents leave the current turn and Ark's checks running. The catalog stays unchanged.
+  The Head's mode controls automatic team selection and the plan author's mode controls automatic build startup.
+  A Codex builder needs **Full access** at both levels. Ark's own project checks follow the thread setting.
+- **Technical decisions**: in **Approve for me** and **Full access**, agents choose routine implementation details
+  using project conventions and briefly report the decision. An agent that flags a routine question gets one
+  chance to resolve it before normal escalation. Sensitive actions and review waivers keep their approval rules.
+- **Live progress**: the thread header shows the current phase, who is working, the action and elapsed time, even
+  while you scroll or open **Tasks**. Ark reports its own work during setup, commits and checks. The timer measures
+  the current turn or Ark operation. Activity stays in memory and shows no commands or paths.
 - **Team phase**: when you start a thread, the Head of Staff reads your request and proposes a team from the catalog,
   with a one-line reason for each agent. In **Ask for approval** you edit the list and press **Approve team**, and nobody
   else speaks until you do; otherwise the team starts at once.
@@ -142,7 +155,8 @@ worktrees and original folder. Running threads are paused. Add the same folder a
 - **Formatting**: agent messages and the plan card render Markdown (headings, bold, lists and checklists, code, tables,
   quotes), in threads and in Chat. Raw HTML in a message shows as text. Document links within the project or selected worktree open in Ark; other links stay inside the conversation.
 - **Emoji**: the smiley in the composer opens a grid of emoji.
-- **Reactions**: react 👍 or 👎 to any agent message. A reaction does not start a turn: the agents see it on their next turn ("the user reacted 👍 to ...").
+- **Reactions**: hover over an agent message or focus its buttons with the keyboard to mark a good or bad answer.
+  The actions sit beside the model badge and stay available on grouped replies. Agents see your reaction on their next turn.
 - **The plan card**: when the planner finishes, its plan appears as a card in the thread and is saved as `plan.md` in the
   thread's folder. In **Ask for approval**, **Start build** approves it; otherwise the build starts by itself.
 

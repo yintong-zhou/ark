@@ -67,6 +67,14 @@ test('every team member shows working, your turn, done or standby', () => {
   expect(rowOf(html, 'sec')).toContain('standby');
 });
 
+test('each agent shows its effective mode with inherited and limited preferences distinguished', () => {
+  const thread = team({ permissionMode: 'auto', agentPermissionModes: { seo: 'ask', cr: 'full' } });
+  const html = renderToStaticMarkup(createElement(TeamPanel, { thread, messages: [], agents: [] }));
+  expect(rowOf(html, 'seo')).toContain('Permissions for seo: Ask for approval');
+  expect(rowOf(html, 'cr')).toContain('Approve for me · Limited by thread');
+  expect(rowOf(html, 'sec')).toContain('Approve for me · Inherited');
+});
+
 test('a working agent shows its action and task under its name, the others do not', () => {
   const thread = team({ speaking: 'seo' });
   const html = renderToStaticMarkup(createElement(TeamPanel, { thread, messages: [], agents: [], activity: { agent: 'seo', action: 'reading', since: 0 } }));

@@ -13,6 +13,21 @@ const ask: Control = { kind: 'ask', question: 'Q?', choices: [] };
 const plan: Control = { kind: 'plan' };
 const team: Control = { kind: 'team', picks: [{ agent: 'seo', reason: 'r' }], leftOut: '' };
 
+test.each(['auto', 'full'] as const)('a routine choice gets one decision turn in %s, then escalates', (permissionMode) => {
+  const t = th({ permissionMode });
+  const routine = { ...ask, routine: true };
+  const first = afterReply(t, MANAGER, routine, undefined);
+  expect(first.step).toMatchObject({ do: 'turn', agent: MANAGER, note: expect.stringContaining('Decide') });
+  expect(afterReply(first.thread, MANAGER, routine, undefined).step.do).toBe('wait');
+  expect(afterReply(t, MANAGER, ask, undefined).step.do).toBe('wait');
+  expect(afterReply({ ...t, agentPermissionModes: { seo: 'ask' } }, 'seo', routine, undefined).step.do).toBe('wait');
+  const member = afterReply(t, 'seo', routine, undefined);
+  expect(member.step).toMatchObject({ do: 'turn', agent: 'seo' });
+  expect(afterReply(member.thread, 'seo', routine, undefined).step).toMatchObject({ do: 'turn', agent: MANAGER });
+  expect(afterReply(th(), MANAGER, routine, undefined).step.do).toBe('wait');
+  expect(afterReply({ ...t, agentTurns: PLANNING_BUDGET - 1 }, 'seo', routine, undefined).thread.summarizing).toBe(true);
+});
+
 test('autonomous members ask the manager instead of stopping for the user', () => {
   const d = afterReply(th({ permissionMode: 'auto' }), 'seo', ask, undefined);
   expect(d.step).toMatchObject({ do: 'turn', agent: MANAGER, note: expect.stringContaining('Q?') });

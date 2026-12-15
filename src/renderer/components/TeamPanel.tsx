@@ -1,4 +1,9 @@
+import { useState } from 'react';
 import { activityLabel, type ThreadActivity } from '@shared/activity';
+import { agentModeOf, availableModes, modeOf, PERMISSION_LABEL, type PermissionMode } from '@shared/permissions';
+import { readable } from '../errors';
+import { AccessIcon, ChevronIcon } from './Icons';
+import { Menu } from './Menu';
 import type { AgentDef } from '@shared/agent-file';
 import { MANAGER, type Thread, type ThreadMessage } from '@shared/thread';
 import { agentState, lastModel, taskLine, tokensByAgent, type AgentState } from '@shared/thread-view';
@@ -66,6 +71,7 @@ export function TeamPanel({ thread, messages, agents, activity }: { thread: Thre
                     <span className={`shrink-0 font-mono text-[11px] ${working ? 'text-accent-ink' : 'text-text-2'}`}>{working ? 'LIVE' : input ? tok(input) : ''}</span>
                     <Presence state={PRESENCE[state]} />
                   </div>
+                  <AgentPermissions key={thread.id} thread={thread} id={id} name={alias} />
                   <div aria-hidden className="h-[2px] overflow-hidden rounded-[2px] bg-bar">
                     <div className={`h-full rounded-[2px] ${working ? 'bg-accent-ink' : 'bg-decor'}`} style={{ width: `${most ? (input / most) * 100 : 0}%` }} />
                   </div>
@@ -76,5 +82,49 @@ export function TeamPanel({ thread, messages, agents, activity }: { thread: Thre
         </section>
       ))}
     </section>
+  );
+}
+
+function AgentPermissions({ thread, id, name }: { thread: Thread; id: string; name: string }) {
+  const [at, setAt] = useState<{ x: number; y: number }>();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string>();
+  const effective = agentModeOf(thread, id);
+  const overrides = thread.agentPermissionModes;
+  const custom = overrides && Object.hasOwn(overrides, id) ? overrides[id] : undefined;
+  const label = PERMISSION_LABEL[effective];
+  const hint = thread.speaking === id ? 'Changing this mode stops the current turn.' : 'Applies only to this thread.';
+  const change = async (mode: PermissionMode | null) => {
+    setPending(true);
+    setError(undefined);
+    try {
+      await window.ark.threads.setAgentPermissionMode(thread.id, id, mode);
+    } catch (e) {
+      setError(readable(e));
+    } finally {
+      setPending(false);
+    }
+  };
+  return (
+    <>
+      <button type="button" disabled={pending} aria-haspopup="menu" aria-expanded={!!at}
+        aria-label={`Permissions for ${name}: ${label}${custom ? '' : ' (inherited)'}`} title={hint}
+        className="flex min-w-0 max-w-full items-center gap-[5px] self-start rounded-sm px-[5px] py-[3px] text-[11px] text-text-2 hover:bg-raised hover:text-secondary [&_svg]:size-[13px]"
+        onClick={(event) => {
+          const rect = event.currentTarget.getBoundingClientRect();
+          setAt({ x: rect.left, y: rect.bottom + 4 });
+        }}>
+        <AccessIcon mode={effective} />
+        <span className="truncate">{label}{!custom ? ' · Inherited' : custom !== effective ? ' · Limited by thread' : ''}</span>
+        <ChevronIcon />
+      </button>
+      {at && <Menu label={`Permissions for ${name}`} width={280} at={at} onClose={() => setAt(undefined)} items={[
+        { label: 'Inherit', detail: `${PERMISSION_LABEL[modeOf(thread)]}. ${hint}`, checked: !custom, onClick: () => void change(null) },
+        ...availableModes(thread).map((mode) => ({
+          label: PERMISSION_LABEL[mode], icon: <AccessIcon mode={mode} />, checked: custom === mode, onClick: () => void change(mode),
+        })),
+      ]} />}
+      {error && <span role="alert" className="text-meta text-warning-text">{error}</span>}
+    </>
   );
 }

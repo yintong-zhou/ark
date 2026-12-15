@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { agentId, type AgentDef, type EngineId, type Permissions } from '@shared/agent-file';
-import type { ThreadActivity } from '@shared/activity';
+import type { ArkAction, ThreadActivity } from '@shared/activity';
 import type { ImageInput, Upload } from '@shared/attachments';
 import {
   BUILD_TURN_MS, MANAGER,
@@ -16,8 +16,8 @@ import {
 import { applyBoard, canEditBoard, stamp, syncPhaseCards, TASK_MAX, taskBoardText, taskInput } from '@shared/tasks';
 import { atLevel, chooseThreadEngine, claudeLimited } from '@shared/agent-problems';
 import { ENGINE_LABEL, LimitError, fullestWindow, resumePrompt, validChoice, windowLabel } from '@shared/limit';
-import { buildProblem, checkProposal, checkRoles, missingReviews, reviewer, rolesLine } from '@shared/roles';
-import { autonomous, modeOf, permissionMode, PERMISSION_LABEL, type PermissionMode } from '@shared/permissions';
+import { buildProblem, canResumeOnCodex, checkProposal, checkRoles, missingReviews, reviewer, rolesLine } from '@shared/roles';
+import { agentModeOf, autonomous, availableModes, modeOf, permissionMode, PERMISSION_LABEL, type PermissionMode } from '@shared/permissions';
 import { decideApproval } from '../engines/approval-policy';
 import { CLAUDE_TIER_MODEL, CODEX_TIER_EFFORT } from '../engines/models';
 import { tokensBy, windowLines } from '@shared/thread-view';
@@ -190,6 +190,30 @@ export class Conductor {
     if (checks) await this.idleAfterChecks(next);
   }
 
+  /** null restores inheritance. Only the affected session was started with a potentially obsolete policy. */
+  setAgentPermissionMode(threadId: string, agent: string, value: unknown): void {
+    const t = this.thread(threadId);
+    if (agent !== MANAGER && !t.team.includes(agent)) throw new Error('Agent is not on this thread');
+    const mode = value === null ? null : permissionMode(value);
+    if (mode && !availableModes(t).includes(mode)) throw new Error('Agent permissions cannot exceed the thread mode');
+    const modes = { ...t.agentPermissionModes };
+    if ((Object.hasOwn(modes, agent) ? modes[agent] : null) === mode) return;
+    delete modes[agent];
+    const agentPermissionModes = mode ? { ...modes, [agent]: mode } : modes;
+    const effective = agentModeOf({ ...t, agentPermissionModes }, agent);
+    const changed = effective !== agentModeOf(t, agent);
+    const interrupt = changed && t.speaking === agent && t.status === 'running';
+    if (interrupt) this.halt(t);
+    else if (changed) this.dropSession(threadId, agent);
+    const next: Thread = {
+      ...this.thread(threadId), agentPermissionModes,
+      ...(interrupt && { status: 'idle', speaking: undefined, waitingOn: undefined }),
+    };
+    this.deps.store.save(next);
+    const text = `${this.names()[agent] ?? agent}: ${PERMISSION_LABEL[effective]}${mode ? '' : ' (inherited)'}.${interrupt ? ' Turn stopped. Send a message to continue.' : ''}`;
+    this.emit(next, [this.deps.store.append(threadId, { kind: 'note', text })]);
+  }
+
   react(threadId: string, seq: number, emoji: Reaction): void {
     const t = this.thread(threadId);
     if (!this.deps.store.messages(threadId).some((m) => m.seq === seq && m.kind === 'agent')) throw new Error('You can react only to an agent message');
@@ -250,6 +274,7 @@ export class Conductor {
     if (prior && !existsSync(prior.worktree)) throw new Error(NOTES.worktreeMissing(prior.worktree));
     if (this.starting.has(threadId)) throw new Error('The developer is already starting');
     this.starting.add(threadId);
+    this.arkActivity(threadId, 'starting');
     const entryGen = this.generation.get(threadId);
     const since = store.messages(threadId).at(-1)?.seq ?? 0; // send() only records messages while the build starts
     try {
@@ -354,6 +379,7 @@ export class Conductor {
       throw e;
     } finally {
       this.starting.delete(threadId);
+      if (this.activity(threadId)?.action === 'starting') this.setActivity(threadId, undefined);
     }
   }
 
@@ -409,7 +435,9 @@ export class Conductor {
     const card = this.deps.store.messages(threadId).find((m) => m.seq === seq);
     if (t.limitCard !== seq || card?.kind !== 'limit' || t.status === 'running') throw new Error('This card is no longer pending');
     const choice = validChoice(value);
-    if (!choice || !card.engines.includes(choice.engine)) throw new Error('Pick an engine, model and effort from the list');
+    if (!choice || !card.engines.includes(choice.engine) || (choice.engine === 'codex' && !canResumeOnCodex(t, card.agent))) {
+      throw new Error('Pick an engine, model and effort from the list');
+    }
     const text = prompt.trim();
     if (!text) throw new Error('Write the prompt to continue with');
     const note = this.deps.store.append(threadId, { kind: 'note', text: `${this.names()[card.agent] ?? card.agent} continues on ${ENGINE_LABEL[choice.engine]} (${choice.model}, ${choice.effort} effort).` });
@@ -481,6 +509,7 @@ export class Conductor {
     for (const id of new Set([...this.pending.keys(), ...this.consent.keys()])) this.dropApprovals(id);
     for (const chats of this.sessions.values()) for (const chatId of chats.values()) this.stopChat(chatId);
     this.sessions.clear();
+    for (const id of this.liveActivity.keys()) this.setActivity(id, undefined);
     for (const t of this.deps.store.threads()) {
       if (t.status === 'running') this.save({ ...t, status: 'idle', speaking: undefined }, []);
     }
@@ -511,7 +540,9 @@ export class Conductor {
     const current = this.liveActivity.get(thread.id);
     if (thread.speaking && current?.agent !== thread.speaking) {
       this.setActivity(thread.id, { agent: thread.speaking, action: 'thinking', since: Date.now() });
-    } else if (!thread.speaking && current) this.setActivity(thread.id, undefined);
+    } else if (!thread.speaking && current && (current.agent || (thread.status !== 'running' && !this.starting.has(thread.id)))) {
+      this.setActivity(thread.id, undefined);
+    }
     for (const cb of this.listeners) {
       try {
         cb({ thread, added });
@@ -519,6 +550,10 @@ export class Conductor {
         // a broken listener must not break the thread
       }
     }
+  }
+
+  private arkActivity(id: string, action: ArkAction): void {
+    this.setActivity(id, { action, since: Date.now() });
   }
 
   private setActivity(id: string, activity: ThreadActivity | undefined): void {
@@ -532,7 +567,7 @@ export class Conductor {
   private save(t: Thread, added: ThreadMessage[]): void {
     // A turn works on its own copy; user edits and pending approvals live only on disk.
     const disk = this.deps.store.get(t.id);
-    const next: Thread = { ...t, ...(disk?.tags && { tags: disk.tags }), permissionMode: disk?.permissionMode, projectCode: disk?.projectCode, waived: disk?.waived, tasks: disk?.tasks, approvals: disk?.approvals };
+    const next: Thread = { ...t, ...(disk?.tags && { tags: disk.tags }), permissionMode: disk?.permissionMode, agentPermissionModes: disk?.agentPermissionModes, projectCode: disk?.projectCode, waived: disk?.waived, tasks: disk?.tasks, approvals: disk?.approvals };
     // Every build transition passes here: the phase cards follow it.
     if (next.phase === 'build' && next.build) next.tasks = syncPhaseCards(next.tasks ?? [], next.build, { now: Date.now(), newId: randomUUID });
     this.deps.store.save(next);
@@ -554,9 +589,9 @@ export class Conductor {
         for (const [agent, c] of chats) {
           if (c !== chatId) continue;
           const t = this.thread(threadId);
-          const mode = modeOf(t);
+          const mode = agentModeOf(t, agent);
           const decision = agent === t.build?.phases[t.build.current]?.builder && t.build && mode !== 'ask'
-            ? mode === 'full' ? { allow: true, reason: 'Full access selected by the user' } : decideApproval(e.request, t.build.worktree, this.projectCode(threadId))
+            ? mode === 'full' ? { allow: true, reason: 'Full access selected by the user' } : decideApproval(e.request, t.build.worktree, this.projectCode(threadId, agent))
             : { allow: false, reason: '' };
           if (decision.allow) {
             this.deps.runner.answer(chatId, e.id, true); // throws when the session ended: no "Allowed" note then
@@ -603,10 +638,10 @@ export class Conductor {
     }
   }
 
-  /** True when the thread may run the repository's code unsandboxed: Full access, or the user allowed it. */
-  private projectCode(threadId: string): boolean {
+  /** Ark's own checks follow the thread policy. Tool calls use the individual builder's policy. */
+  private projectCode(threadId: string, agent?: string): boolean {
     const t = this.deps.store.get(threadId);
-    return !!t && (modeOf(t) === 'full' || t.projectCode === 'allowed');
+    return !!t && ((agent ? agentModeOf(t, agent) : modeOf(t)) === 'full' || t.projectCode === 'allowed');
   }
 
   /** Shows the project code card; resolves with the answer, or undefined when the card is dropped (pause, quit...). */
@@ -650,8 +685,7 @@ export class Conductor {
     const window = e.window ?? fullestWindow([windows?.fiveHour, windows?.weekly], now);
     const label = windowLabel(window);
     // Codex cannot guarantee pre-execution approvals for a writable session: a builder stays on Claude unless Full access.
-    const builder = t.phase === 'build' && !!t.roles?.builders.includes(agent);
-    const engines: EngineId[] = builder && modeOf(t) !== 'full' ? ['claude'] : ['claude', 'codex'];
+    const engines: EngineId[] = canResumeOnCodex(t, agent) ? ['claude', 'codex'] : ['claude'];
     const other: EngineId = e.engine === 'claude' ? 'codex' : 'claude';
     const ow = this.deps.windows(other);
     const engine = engines.includes(other) && !claudeLimited(ow, now) ? other : e.engine;
@@ -790,7 +824,8 @@ export class Conductor {
     let chats = this.sessions.get(id);
     if (!chats) this.sessions.set(id, (chats = new Map()));
 
-    // The session.
+    // Another agent's turn may have outlived a change to this agent's permissions.
+    t = { ...t, agentPermissionModes: this.thread(id).agentPermissionModes };
     const project = store.projects().find((p) => p.id === t.projectId);
     let chatId = chats.get(agent);
     const fresh = !chatId;
@@ -799,13 +834,13 @@ export class Conductor {
       if (!def) throw new Error('Unknown agent');
       const dir = o.build?.cwd ?? project?.dir;
       if (!dir) throw new Error('Unknown project');
-      const mode = modeOf(t);
+      const mode = agentModeOf(t, agent);
       const job = o.role === 'builder' ? 'builder' : o.role === 'reviewer' ? 'reviewer' : 'other';
       // A choice made after a usage limit never puts a builder on Codex outside Full access (no pre-execution approvals there).
       const pick = t.choices?.[agent];
       const choice = pick && !(job === 'builder' && mode !== 'full' && pick.engine === 'codex') ? pick : undefined;
       const preferred = chooseThreadEngine(agent, job, t.assignments ?? {}, { claude: this.deps.windows('claude'), codex: this.deps.windows('codex') }, mode, Date.now() / 1000);
-      const started = await runner.startAgent(withProtocol(atLevel(def, o.level), o.role ?? (agent === MANAGER ? 'head' : 'member'), mode), dir, o.build?.permissions, mode, preferred, this.projectCode(id), choice);
+      const started = await runner.startAgent(withProtocol(atLevel(def, o.level), o.role ?? (agent === MANAGER ? 'head' : 'member'), mode), dir, o.build?.permissions, mode, preferred, this.projectCode(id, agent), choice);
       chatId = started.chatId;
       if (!live()) {
         this.stopChat(chatId); // paused while starting: the session was never registered
@@ -918,7 +953,7 @@ export class Conductor {
         this.save(t, []);
       }
     }
-    return { t, chatId, body, control, error, boardOnly: board.length > 0 && !control };
+    return { t: { ...t, agentPermissionModes: this.thread(id).agentPermissionModes }, chatId, body, control, error, boardOnly: board.length > 0 && !control };
   }
 
   /** One agent turn, then the next step. Every await is followed by a generation check. */
@@ -955,7 +990,7 @@ export class Conductor {
       // so a wait gives way to it as if it had been sent now.
       const interrupt = this.interrupts.get(id);
       this.interrupts.delete(id);
-      if (autonomous(t) && !error && !interrupt && t.phase === 'team' && agent === MANAGER && control?.kind === 'team') {
+      if (autonomous(t, agent) && !error && !interrupt && t.phase === 'team' && agent === MANAGER && control?.kind === 'team') {
         const d = approveTeam(t, control.picks.map((p) => p.agent), this.names(), control);
         if (d.step.do === 'turn' && d.step.agent === MANAGER) d.step.note = 'The session policy authorizes this team. Lead the planning and resolve routine decisions within the team.';
         this.settle(d.thread, d.step, [store.append(id, { kind: 'note', text: 'Team selected automatically under the session permission policy.' })]);
@@ -966,7 +1001,7 @@ export class Conductor {
       const added = agent === MANAGER && control?.kind === 'roles' && !error && d.thread.roles ? [store.append(id, { kind: 'note', text: `Roles updated: ${rolesLine(d.thread.roles, this.names())}` })] : [];
       this.settle(d.thread, d.step, added, d.step.do === 'wait' && control?.kind === 'ask' ? agent : undefined);
       // A plan after a build (phase done) is the next cycle's: it starts the same way.
-      if (autonomous(t) && !error && !interrupt && (t.phase === 'planning' || t.phase === 'done') && control?.kind === 'plan' && d.step.do === 'wait') {
+      if (autonomous(t, agent) && !error && !interrupt && (t.phase === 'planning' || t.phase === 'done') && control?.kind === 'plan' && d.step.do === 'wait') {
         try {
           await this.startDeveloper(id);
         } catch (e) {
@@ -1098,6 +1133,7 @@ export class Conductor {
         const p = b.phases[b.current];
 
         if (step.do === 'review') {
+          this.arkActivity(id, 'diff');
           const agent = reviewer(t, step.who);
           if (!agent) throw new Error(`No ${step.who} reviewer is assigned`);
           const diff = await ws.diff(b.worktree, p.base!);
@@ -1135,6 +1171,7 @@ export class Conductor {
         }
 
         if (step.do === 'escalate' || step.do === 'summary') {
+          if (step.do === 'summary') this.arkActivity(id, 'summary');
           if (step.do === 'summary' && b.summaryAt === undefined) {
             t = { ...t, build: { ...b, summaryAt: store.messages(id).at(-1)?.seq ?? 0 } };
             this.save(t, []);
@@ -1165,6 +1202,7 @@ export class Conductor {
         }
 
         // develop / fix: a developer turn, then Ark's commit and the checks.
+        this.arkActivity(id, 'preparing');
         const builder = p.builder;
         if (!builder || !t.roles?.builders.includes(builder)) throw new Error('No builder is assigned to this phase');
         let note: string | undefined;
@@ -1210,6 +1248,7 @@ ${NOTES.userFix}` : NOTES.userFix;
         if (!r) return;
         t = r.t;
         turn(undefined); // the commit and the checks are Ark's own work: a git failure is not the developer's
+        this.arkActivity(id, 'committing');
         const sha = await ws.commitAll(b.worktree, `ark: phase ${b.current + 1} - ${p.title}`);
         if (!live()) return;
         if (sha) t = withPhase(t, (q) => { q.commit = sha; }).thread; // saved with the checks note
@@ -1219,6 +1258,7 @@ ${NOTES.userFix}` : NOTES.userFix;
         const denied = checks.length > 0 && !this.projectCode(id);
         let results: CheckResult[] = [];
         if (!denied) {
+          if (checks.length) this.arkActivity(id, 'checks');
           // halt() aborts these; pause and a permission change wait on `done` before the thread goes idle.
           const ac = new AbortController();
           const done = ws.runChecks(b.worktree, checks, undefined, ac.signal);

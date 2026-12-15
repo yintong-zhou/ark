@@ -144,6 +144,7 @@ export interface ArkApi {
     open(id: string): Promise<{ thread: Thread; messages: ThreadMessage[] }>;
     create(projectId: string, text: string, files?: Upload[], mode?: PermissionMode): Promise<Thread>;
     setPermissionMode(id: string, mode: PermissionMode): Promise<void>;
+    setAgentPermissionMode(id: string, agent: string, mode: PermissionMode | null): Promise<void>;
     send(id: string, text: string, files?: Upload[]): Promise<void>;
     /** An image attached to a message of the thread, as base64. */
     attachment(id: string, file: string): Promise<ImageInput>;

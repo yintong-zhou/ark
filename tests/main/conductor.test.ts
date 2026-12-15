@@ -752,6 +752,32 @@ test('new sessions default to Auto and progress from team to finished build with
   expect(agentsOf()).toEqual([MANAGER, MANAGER, 'planner', 'developer', 'code-reviewer', 'security-reviewer', MANAGER]);
 });
 
+test('a planner restricted during the Head turn waits for manual build approval in an Auto thread', async () => {
+  runner.reply(MANAGER, BUILD_TEAM);
+  const { id } = c.create(projectId, 'Build a small feature');
+  await turns(2);
+  c.setAgentPermissionMode(id, 'planner', 'ask');
+  runner.reply('planner', ark({ plan: true }, PLAN));
+  runner.reply(MANAGER, ark({ next: 'planner' }));
+  await idle();
+  expect(thread(id)).toMatchObject({ status: 'waiting', phase: 'planning', permissionMode: 'auto' });
+  expect(runner.codes.at(-1)).toMatchObject({ id: 'planner', mode: 'ask' });
+  expect(devTurns()).toHaveLength(0);
+});
+
+test('a pending limit card cannot restore Codex after individual access is lowered', async () => {
+  const { id } = await planned();
+  await c.setPermissionMode(id, 'full');
+  runner.reply('developer', new LimitError('usage limit reached', 'claude'));
+  await c.startDeveloper(id);
+  await until(() => thread(id).limitCard !== undefined);
+  const seq = thread(id).limitCard!;
+  expect(last(id)).toMatchObject({ kind: 'limit', engines: ['claude', 'codex'] });
+  c.setAgentPermissionMode(id, 'developer', 'auto');
+  expect(() => c.continueAfterLimit(id, seq, { engine: 'codex', model: 'gpt-6', effort: 'high' }, 'Continue')).toThrow('Pick an engine');
+  expect(thread(id).limitCard).toBe(seq);
+});
+
 test('policy changes stop active sessions, expire approvals and persist the effective mode', async () => {
   const { id, devChat } = await developing();
   runner.emit(devChat, { type: 'approval', id: 'pending', tool: 'Bash', detail: 'npm ci' });
@@ -2184,6 +2210,78 @@ async function checking(hold: 'abort' | 'never' = 'abort') {
   await until(() => !!ws.signal);
   return id;
 }
+
+test('Ark reports its own operations without an agent and clears the activity after checks stop', async () => {
+  const actions: string[] = [];
+  c.onActivity((_id, a) => { if (a && !a.agent) actions.push(a.action); });
+  const id = await checking();
+  expect(actions).toEqual(['starting', 'preparing', 'committing', 'checks']);
+  expect(c.activity(id)).toEqual({ action: 'checks', since: expect.any(Number) });
+  c.setAgentPermissionMode(id, 'developer', 'ask');
+  expect(ws.signal!.aborted).toBe(false);
+  expect(c.activity(id)?.action).toBe('checks');
+  await c.pause(id);
+  expect(c.activity(id)).toBeUndefined();
+  expect(thread(id).agentPermissionModes).toEqual({ developer: 'ask' });
+});
+
+test('individual permissions reject outsiders, invalid values and modes above the thread ceiling', async () => {
+  const { id } = await planned();
+  expect(() => c.setAgentPermissionMode(id, 'unknown', 'ask')).toThrow('not on this thread');
+  expect(() => c.setAgentPermissionMode(id, 'developer', 'other')).toThrow('Invalid permission');
+  expect(() => c.setAgentPermissionMode(id, 'developer', 'auto')).toThrow('exceed');
+  await c.setPermissionMode(id, 'auto');
+  expect(() => c.setAgentPermissionMode(id, 'developer', 'full')).toThrow('exceed');
+  c.setAgentPermissionMode(id, MANAGER, 'ask');
+  expect(new ThreadStore(join(root, 'data')).get(id)?.agentPermissionModes).toEqual({ [MANAGER]: 'ask' });
+  c.setAgentPermissionMode(id, MANAGER, null);
+  expect(thread(id).agentPermissionModes).toEqual({});
+  expect(thread(id).status).toBe('waiting');
+});
+
+test('an inactive member can be restricted mid-turn and uses the new mode when called next', async () => {
+  const { id } = await planned();
+  await c.setPermissionMode(id, 'full');
+  await c.startDeveloper(id);
+  await until(() => devTurns().length === 1);
+  c.setAgentPermissionMode(id, 'code-reviewer', 'ask');
+  expect(thread(id).speaking).toBe('developer');
+  expect(runner.stopped).not.toContain(devTurns()[0].chatId);
+  runner.reply('developer', 'Built.');
+  await until(() => thread(id).speaking === 'code-reviewer');
+  expect(runner.codes.at(-1)).toMatchObject({ id: 'code-reviewer', mode: 'ask' });
+  expect(thread(id).agentPermissionModes).toEqual({ 'code-reviewer': 'ask' });
+});
+
+test('changing the active builder expires its approvals and stops only that session', async () => {
+  const { id } = await planned();
+  await c.setPermissionMode(id, 'auto');
+  await c.startDeveloper(id);
+  await until(() => devTurns().length === 1);
+  const chat = devTurns()[0].chatId;
+  const before = runner.stopped.length;
+  runner.emit(chat, { type: 'approval', id: 'x', tool: 'Bash', detail: 'npm ci' });
+  const seq = thread(id).approvals![0];
+  c.setAgentPermissionMode(id, 'developer', 'ask');
+  expect(runner.stopped.slice(before)).toEqual([chat]);
+  expect(thread(id)).toMatchObject({ status: 'idle', approvals: [], permissionMode: 'auto' });
+  expect(() => c.answer(id, seq, true)).toThrow('no longer pending');
+  c.send(id, 'Continue');
+  await until(() => devTurns().length === 2);
+  expect(runner.codes.at(-1)?.mode).toBe('ask');
+  const cwd = thread(id).build!.worktree;
+  runner.emit(devTurns()[1].chatId, { type: 'approval', id: 'y', tool: 'Edit', detail: 'edit', request: { engine: 'claude', tool: 'Edit', input: { file_path: join(cwd, 'file.ts') }, cwd } });
+  expect(thread(id).approvals).toHaveLength(1);
+});
+
+test('a restricted Codex builder cannot inherit Full access through the thread', async () => {
+  agents = agents.map((a) => a.id === 'developer' ? { ...a, engine: { kind: 'model', engine: 'codex', model: 'gpt-5' } } : a);
+  const { id } = await planned();
+  await c.setPermissionMode(id, 'full');
+  c.setAgentPermissionMode(id, 'developer', 'auto');
+  await expect(c.startDeveloper(id)).rejects.toThrow('only in Full access');
+  expect(ws.calls.some(([name]) => name === 'addWorktree')).toBe(false);
+});
 
 test('pause waits for the checks to stop before the thread goes idle', async () => {
   const id = await checking();
