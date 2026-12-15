@@ -109,6 +109,10 @@ export const NOTES = {
   boardChanged: 'Board updated. Go on.',
   legacyBuild: "This build used Ark's built-in developer and reviewers, which no longer exist. Send a message and the Head of Staff will pick who continues.",
   assignRoles: 'This thread is mid-build and has nobody set to build or review. Pick them from the catalog with one roles block, or ask the user to create an agent that can build.',
+  alignTool: 'changes to the requirements you approved',
+  alignCard: (changes: string[]) =>
+    `After your update, the Head of Staff would change requirements you approved with the plan:\n${changes.map((c) => `- ${c}`).join('\n')}\n` +
+    'Allow applies the update. Deny keeps these requirements as approved and applies the rest.',
   waiveTool: (kind: ReviewKind) => `a build without a ${kind} review`,
   waive: (kind: ReviewKind) => `No agent on this thread is set to do the ${kind} review. Allow builds this thread without it. Deny keeps the plan waiting: create a reviewer in Agents, then ask the Head of Staff to pick it.`,
   invalid: (error: string) => `Your reply had no valid Ark block (${error}). Reply again, ending with one valid Ark block.`,

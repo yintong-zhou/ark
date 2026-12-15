@@ -877,6 +877,52 @@ test('an updated user request realigns evidence before a new verification', asyn
   expect(e.outcome).toBe('partial');
 });
 
+const alignCard = (id: string) => store.messages(id).find((m) => m.kind === 'approval' && m.tool === NOTES.alignTool && thread(id).approvals?.includes(m.seq));
+
+for (const allow of [false, true]) {
+  test(`dropping an approved requirement mid-build waits for the user (${allow ? 'allow' : 'deny'})`, async () => {
+    const { id } = await planned(PLAN, BUILD_TEAM, [csvProof, buildProof]);
+    await c.startDeveloper(id);
+    await until(() => devTurns().length === 1);
+    c.send(id, 'Keep the header row as well.');
+    runner.reply('developer', 'Initial change', 'Header kept');
+    runner.reply(MANAGER, ark({ align: [csvProof] }));
+    await until(() => !!alignCard(id));
+    const card = alignCard(id)!;
+    expect(card.kind === 'approval' ? card.detail : '').toContain('build (Build application): removed');
+    runner.reply('code-reviewer', csvPass);
+    runner.reply('security-reviewer', PASS);
+    runner.reply(MANAGER, 'Done');
+    c.answer(id, alignCard(id)!.seq, allow);
+    await idle();
+    const build = thread(id).build!.execution!.requirements.find((r) => r.id === 'build')!;
+    if (allow) expect(build.status).toBe('superseded');
+    else expect(build).toMatchObject({ proof: 'check', check: 'build' });
+    if (!allow) expect(build.status).not.toBe('superseded');
+    expect(thread(id).projectCode).toBeUndefined(); // the decision is not remembered as project code consent
+  });
+}
+
+test('a refused delegation stops on a committed revision that the user can resume', async () => {
+  const { id } = await planned(PLAN, BUILD_TEAM, [csvProof]);
+  const commit = ws.commitAll;
+  ws.commitAll = async (dir, message) => { ws.changesResult = []; return commit(dir, message); };
+  await c.startDeveloper(id);
+  await until(() => devTurns().length === 1);
+  ws.changesResult = ['src/export.ts']; // the builder's edits, not committed yet
+  runner.reply('developer', ark({ delegate: { agent: 'ghost', mode: 'consult', task: 'Check the filter', requirements: ['csv'] } }));
+  await idle();
+  expect(thread(id).build!.execution!.outcome).toBe('partial');
+  expect(ws.calls.some((x) => x[0] === 'commitAll' && String(x[2]).endsWith('(before consulting)'))).toBe(true);
+  runner.reply('developer', 'Continued without the consultation');
+  runner.reply('code-reviewer', csvPass);
+  runner.reply('security-reviewer', PASS);
+  runner.reply(MANAGER, 'Done');
+  await c.execution(id, 'resume');
+  await idle();
+  expect(thread(id).build!.execution!.outcome).toBe('completed');
+});
+
 test('an exhausted shared budget stops before dispatch and only the user may extend it', async () => {
   const { id } = await planned(PLAN, BUILD_TEAM, [csvProof]);
   await c.startDeveloper(id);

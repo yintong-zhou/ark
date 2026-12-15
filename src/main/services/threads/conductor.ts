@@ -35,7 +35,7 @@ import { branchName, setupHints, type CheckResult, type Workspace } from './work
 import { resolveInside } from '../files/guard';
 import { advanceReviewedPhase, finalProofGate } from './build-rules';
 import { buildExcluded, excludedBuilds, planRequirements, validateRequirements } from './requirements';
-import { alignRequirements, checkRecords, cleanRevision, confirmManual, newExecution, openRequirements, proofReport, recordChecks, recordReview, updateExecution } from './evidence';
+import { activeInputs, alignRequirements, checkRecords, cleanRevision, confirmManual, newExecution, openRequirements, proofReport, recordChecks, recordReview, updateExecution, weakenedRequirements } from './evidence';
 import { beginAction, chooseFocus, endAction, ExecutionBlocked, executionContext, interruptExecution, orderedChecks, phaseRequirements, type Action } from './execution';
 import { chargeUsage } from './execution-budget';
 import { classifyFailure, fingerprint, retryDelayMs } from './recovery';
@@ -90,7 +90,8 @@ export class Conductor {
   private readonly tiers = new Map<string, Level>(); // chatId -> the tier it runs at (its level, unless the model is locked)
   private readonly pending = new Map<string, Map<number, { chatId: string; id: string; effect: string }>>();
   // threadId -> the pending project code card; in memory only, so after a restart the card shows as expired and is asked again.
-  private readonly consent = new Map<string, { seq: number; done: (allow: boolean | undefined) => void; kind?: ReviewKind }>();
+  // `plain`: a one-off decision (requirement changes); nothing is remembered on the thread.
+  private readonly consent = new Map<string, { seq: number; done: (allow: boolean | undefined) => void; kind?: ReviewKind; plain?: true }>();
   private readonly checks = new Map<string, { ac: AbortController; done: Promise<unknown> }>(); // threadId -> its running checks
   private readonly starting = new Set<string>(); // threads whose startDeveloper is in flight
   private readonly deleting = new Set<string>();
@@ -494,7 +495,7 @@ export class Conductor {
     if (consent?.seq === seq && t.approvals?.includes(seq)) {
       this.consent.delete(threadId);
       try {
-        this.deps.store.save(consent.kind ? { ...t, ...(allow && { waived: [...new Set([...(t.waived ?? []), consent.kind])] }) } : { ...t, projectCode: allow ? 'allowed' : 'denied' });
+        if (!consent.plain) this.deps.store.save(consent.kind ? { ...t, ...(allow && { waived: [...new Set([...(t.waived ?? []), consent.kind])] }) } : { ...t, projectCode: allow ? 'allowed' : 'denied' });
         this.setApprovals(threadId, drop, [this.deps.store.append(threadId, { kind: 'decision', target: seq, allow })]);
       } finally {
         consent.done(allow); // the build goes on (or stops on a stale loop) even if the card could not be dropped
@@ -764,6 +765,14 @@ export class Conductor {
       const m = this.deps.store.append(t.id, { kind: 'approval', agent: MANAGER, tool: NOTES.waiveTool(kind), detail: NOTES.waive(kind) });
       this.setApprovals(t.id, (a) => [...a, m.seq], [m]);
       this.consent.set(t.id, { seq: m.seq, done, kind });
+    });
+  }
+
+  private askAlignment(t: Thread, changes: string[]): Promise<boolean | undefined> {
+    return new Promise((done) => {
+      const m = this.deps.store.append(t.id, { kind: 'approval', agent: MANAGER, tool: NOTES.alignTool, detail: NOTES.alignCard(changes) });
+      this.setApprovals(t.id, (a) => [...a, m.seq], [m]);
+      this.consent.set(t.id, { seq: m.seq, done, plain: true });
     });
   }
 
@@ -1286,7 +1295,18 @@ export class Conductor {
               note: NOTES.align({ requirements: execution.requirements.filter((r) => r.status !== 'superseded'), request, phaseCount: b.phases.length }) });
             if (!r) return;
             if (r.control?.kind !== 'align') throw new ExecutionBlocked('The updated requirements need clarification.');
-            const revised = planRequirements(b.phases.map((q) => q.text).join('\n'), r.control.requirements, history);
+            let revised = planRequirements(b.phases.map((q) => q.text).join('\n'), r.control.requirements, history);
+            const weakened = weakenedRequirements(execution, revised, excluded);
+            if (weakened.length) {
+              this.save(r.t, []);
+              const allowed = await this.askAlignment(r.t, weakened.map((w) => w.change));
+              if (!live()) return;
+              if (!allowed) {
+                // Deny: the approved version of each weakened requirement comes back; the rest of the update stays.
+                const kept = new Set(weakened.map((w) => w.id));
+                revised = [...revised.filter((x) => !kept.has(x.id)), ...activeInputs(execution).filter((x) => kept.has(x.id))];
+              }
+            }
             if (!revised.length) throw new ExecutionBlocked('No active requirements remain. Cancel the build or specify a new goal.');
             const invalid = validateRequirements(revised, b.phases.length);
             if (invalid) throw new ExecutionBlocked(invalid);
@@ -1481,6 +1501,12 @@ ${NOTES.userFix}` : NOTES.userFix;
         t = r.t;
         if (r.control?.kind === 'delegate' && t.build?.execution) {
           t = endAction(t, 'succeeded', undefined, store.messages(id).at(-1)?.seq);
+          // Commit the builder's work first: a refused delegation then stops on a clean revision the user can resume.
+          turn(undefined);
+          this.arkActivity(id, 'committing');
+          const sha = await ws.commitAll(b.worktree, `ark: phase ${b.current + 1} - ${p.title} (before consulting)`);
+          if (!live()) return;
+          if (sha) t = withPhase(t, (q) => { q.commit = sha; }).thread;
           const delegated = await this.delegate(t, builder, r.control, gen);
           if (!delegated || !live()) return;
           t = delegated;

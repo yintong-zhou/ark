@@ -3,7 +3,7 @@ import type { CheckRecord, Control, RequirementInput, Thread } from '@shared/thr
 import { afterChecks, afterManager, afterReview, finalProofGate } from '../../src/main/services/threads/build-rules';
 import {
   alignRequirements, checkRecords, cleanRevision, confirmManual, missingProofs, newExecution, openRequirements,
-  recordChecks, recordReview, updateExecution,
+  recordChecks, recordReview, updateExecution, weakenedRequirements,
 } from '../../src/main/services/threads/evidence';
 import { workspace } from '../../src/main/services/threads/workspace';
 
@@ -142,4 +142,14 @@ test('a manual confirmation on the reviewed revision closes the last outstanding
   const result = afterManager(summary.thread);
   expect(result.step.do).toBe('finish');
   expect(execution(result.thread).outcome).toBe('completed');
+});
+
+test('an alignment that drops an approved requirement or moves it off its check needs the user', () => {
+  const e = newExecution([build, csv, manual], 1, 1, 1);
+  expect(weakenedRequirements(e, [build, csv, manual])).toEqual([]);
+  expect(weakenedRequirements(e, [build, { ...csv, proof: 'manual' }, manual])).toEqual([]); // the user confirms: not weaker
+  expect(weakenedRequirements(e, [csv, manual]).map((w) => w.id)).toEqual(['build']);
+  expect(weakenedRequirements(e, [{ ...build, proof: 'review', check: undefined }, csv, manual])[0].change).toBe('build (Build): proof build -> review');
+  expect(weakenedRequirements(e, [{ ...build, check: 'lint' }, csv, manual]).map((w) => w.id)).toEqual(['build']);
+  expect(weakenedRequirements(e, [csv, manual], ['build'])).toEqual([]); // the user excluded the build themselves
 });

@@ -1,6 +1,7 @@
 import type { CheckRecord, Control, Evidence, ExecutionState, Requirement, RequirementInput, Thread } from '@shared/thread';
 import type { CheckResult, Workspace } from './workspace';
 import { initialBudget } from './execution-budget';
+import { buildExcluded } from './requirements';
 
 export function newExecution(items: RequirementInput[], phases: number, requestSeq: number, alignedSeq: number, maxUsd?: number): ExecutionState {
   return {
@@ -70,6 +71,29 @@ export function alignRequirements(e: ExecutionState, next: RequirementInput[]): 
   const old = e.requirements.filter((r) => !next.some((a) => a.id === r.id)).map((r): Requirement => ({ ...r, status: 'superseded' }));
   return resolveDependencies([...active, ...old]);
 }
+
+/**
+ * Approved requirements an alignment would drop or move off the project check that proved them: only the user may accept
+ * that. A build the user excluded in the thread is their own decision, not a weakening.
+ */
+export function weakenedRequirements(e: ExecutionState, next: RequirementInput[], excluded: string[] = []): { id: string; change: string }[] {
+  return e.requirements.flatMap((r) => {
+    if (r.status === 'superseded' || (r.check && buildExcluded(r.check, excluded))) return [];
+    const n = next.find((x) => x.id === r.id);
+    if (!n) return [{ id: r.id, change: `${r.id} (${r.title}): removed` }];
+    if (r.proof === 'check' && (n.proof !== 'check' || n.check !== r.check)) {
+      return [{ id: r.id, change: `${r.id} (${r.title}): proof ${r.check} -> ${n.proof === 'check' ? n.check : n.proof}` }];
+    }
+    return [];
+  });
+}
+
+/** The planner's fields of the active requirements, to restore the approved version of some of them. */
+export const activeInputs = (e: ExecutionState): RequirementInput[] => e.requirements
+  .filter((r) => r.status !== 'superseded')
+  .map(({ id, title, phase, priority, dependsOn, expected, proof, check, risk }) => ({
+    id, title, phase, priority, dependsOn, expected, proof, ...(check !== undefined && { check }), ...(risk !== undefined && { risk }),
+  }));
 
 export function recordChecks(t: Thread, records: CheckRecord[], revision: string | undefined, at: number): Thread {
   const e = t.build?.execution;
