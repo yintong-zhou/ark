@@ -1,10 +1,11 @@
 import { HEAD } from '../../src/main/services/head-of-staff';
 import { expect, test } from 'vitest';
 import type { AgentDef } from '@shared/agent-file';
-import { MANAGER, type ThreadMessage } from '@shared/thread';
+import { MANAGER, type RequirementInput, type ThreadMessage } from '@shared/thread';
 import { BUILDER_PROTOCOL, HEAD_PROTOCOL, MEMBER_PROTOCOL, NOTES, REVIEWER_PROTOCOL, formatForAgent, parsePhases, parseReply, withProtocol } from '../../src/main/services/threads/protocol';
 
 const block = (o: unknown) => 'Text.\n\n```ark\n' + JSON.stringify(o) + '\n```';
+const requirement: RequirementInput = { id: 'csv', title: 'Export CSV', phase: 1, priority: 1, dependsOn: [], expected: 'CSV contains the requested rows', proof: 'review' };
 
 test('no block: body only', () => expect(parseReply('hello')).toEqual({ body: 'hello' }));
 test('next', () => expect(parseReply(block({ next: 'planner' }))).toEqual({ body: 'Text.', control: { kind: 'next', agent: 'planner' } }));
@@ -14,6 +15,15 @@ test('ask defaults choices', () => expect(parseReply(block({ ask: 'Q?' })).contr
 test('ask trims choices', () => expect(parseReply(block({ ask: 'Q?', choices: [' a ', 'b'] })).control)
   .toEqual({ kind: 'ask', question: 'Q?', choices: ['a', 'b'] }));
 test('plan', () => expect(parseReply(block({ plan: true })).control).toEqual({ kind: 'plan' }));
+test('structured plans and alignments carry only planner fields', () => {
+  const forged = { ...requirement, status: 'verified', evidence: { detail: 'Self-approved' } };
+  expect(parseReply(block({ plan: true, requirements: [forged] })).control).toEqual({ kind: 'plan', requirements: [requirement] });
+  expect(parseReply(block({ align: [forged] })).control).toEqual({ kind: 'align', requirements: [requirement] });
+  expect(parseReply(block({ align: [] })).control).toEqual({ kind: 'align', requirements: [] });
+  expect(parseReply(block({ plan: true, requirements: [] })).error).toMatch(/nonempty list/);
+  expect(parseReply(block({ plan: true, requirements: [null] })).error).toMatch(/stable id/);
+  expect(parseReply(block({ plan: true, align: [requirement] })).error).toMatch(/exactly one/);
+});
 test('last block wins and both are removed from the body', () => {
   const r = parseReply(block({ next: 'a' }) + '\n' + block({ next: 'b' }));
   expect(r.control).toEqual({ kind: 'next', agent: 'b' });
@@ -22,8 +32,8 @@ test('last block wins and both are removed from the body', () => {
 test.each([
   ['```ark\nnot json\n```', 'ark block: not valid JSON'],
   ['```ark\n[1]\n```', 'ark block: not valid JSON'],
-  [block({ next: 'a', ask: 'q' }), 'ark block: use exactly one of team, next, ask, plan, review, roles'],
-  [block({}), 'ark block: use exactly one of team, next, ask, plan, review, roles'],
+  [block({ next: 'a', ask: 'q' }), 'ark block: use exactly one of team, next, ask, plan, review, roles, git, align, delegate'],
+  [block({}), 'ark block: use exactly one of team, next, ask, plan, review, roles, git, align, delegate'],
   [block({ team: [] }), 'ark block: team needs at least one pick'],
   [block({ team: [{ agent: 'a', reason: '' }] }), 'ark block: each pick needs an agent and a reason'],
   [block({ next: '' }), 'ark block: next must be an agent id'],
@@ -136,6 +146,22 @@ test('parseReply reads a review pass and a review with findings', () => {
   expect(parseReply(block({ review: 'pass' })).control).toEqual({ kind: 'review', pass: true, findings: [] });
   expect(parseReply(block({ review: 'changes', findings: ['null check'] })).control).toEqual({ kind: 'review', pass: false, findings: ['null check'] });
 });
+test('independent evidence can accompany a verdict with findings', () => {
+  const verified = [{ id: 'csv', detail: 'Fixture contains three rows and only two survive filtering.' }];
+  const control = parseReply(block({ review: 'changes', findings: ['Empty export has wrong header'], verified })).control;
+  expect(control).toEqual({ kind: 'review', pass: false, findings: ['Empty export has wrong header'], verified });
+  expect(parseReply(block({ review: 'pass', verified: [{ id: 'csv', detail: ' ' }] })).error).toMatch(/characters of evidence/);
+  expect(parseReply(block({ review: 'pass', verified: [...verified, ...verified] })).error).toMatch(/duplicate verified/);
+  const messages = [m(1, { kind: 'agent', agent: 'planner', text: 'reviewed', control })];
+  expect(formatForAgent(messages, messages, names, MANAGER)).toContain(`- csv: ${verified[0].detail}`);
+});
+test('build delegation identifies the team member, purpose and requirements', () => {
+  const delegate = { agent: 'reviewer', mode: 'consult', task: 'Trace where the filter is applied', requirements: ['csv'] };
+  expect(parseReply(block({ delegate })).control).toEqual({ kind: 'delegate', ...delegate });
+  expect(parseReply(block({ delegate: { ...delegate, mode: 'notify' } })).control).toMatchObject({ kind: 'delegate', mode: 'notify' });
+  expect(parseReply(block({ delegate: { ...delegate, mode: 'work' } })).error).toMatch(/consult or notify/);
+  expect(parseReply(block({ delegate: { ...delegate, requirements: ['csv', 'csv'] } })).error).toMatch(/distinct requirement ids/);
+});
 test('next carries a level, and a bad level is an error', () => {
   expect(parseReply(block({ next: 'planner', level: 'heavy' })).control).toEqual({ kind: 'next', agent: 'planner', level: 'heavy' });
   expect(parseReply(block({ next: 'planner' })).control).toEqual({ kind: 'next', agent: 'planner' });
@@ -173,7 +199,8 @@ test('NOTES.develop carries the setup hints and the exact check commands', () =>
   const o = { plan: 'plan.md', index: 1, total: 3, phase: 'PHASE TEXT', done: ['Setup done'], branch: 'ark/x', worktree: 'W', setup: [], checks: [] };
   const n = NOTES.develop(o);
   expect(n).toContain('phase 2/3');
-  for (const s of ['plan.md', 'PHASE TEXT', 'Setup done', 'ark/x', 'run its tests yourself']) expect(n).toContain(s);
+  for (const s of ['plan.md', 'PHASE TEXT', 'Setup done', 'ark/x', 'no project checks available']) expect(n).toContain(s);
+  expect(n).not.toContain('run its tests yourself');
   expect(n).not.toContain('npm ci');
   const full = NOTES.develop({ ...o, setup: ['node_modules is missing: run npm ci first.'], checks: ['test', 'npm --prefix web run lint', 'python -m pytest -q'] });
   expect(full).toContain('npm ci first');
@@ -182,6 +209,11 @@ test('NOTES.develop carries the setup hints and the exact check commands', () =>
   expect(denied).toContain(NOTES.developDenied);
   expect(denied).not.toContain('Ark runs these checks');
   expect(denied).not.toContain('Run them yourself first');
+  const deniedWithoutChecks = NOTES.develop({ ...o, denied: true, setup: ['Run npm ci.'], requirements: [requirement] });
+  expect(deniedWithoutChecks).toContain(NOTES.developDenied);
+  expect(deniedWithoutChecks).toContain(requirement.expected);
+  expect(deniedWithoutChecks).not.toContain('Run npm ci');
+  expect(deniedWithoutChecks).not.toContain('run its tests yourself');
 });
 test('NOTES.checksFailed, blocked and summary carry their data', () => {
   const failed = NOTES.checksFailed([{ script: 'lint', ok: false, tail: 'BOOM' }, { script: 'test', ok: true, tail: 'FINE' }]);
@@ -210,7 +242,7 @@ test('a team block carries the difficulty and the roles', () => {
 test('a roles block changes roles', () => {
   expect(parseReply(block({ roles: { builders: ['dev', 'ui'] } })).control).toEqual({ kind: 'roles', roles: { builders: ['dev', 'ui'] } });
   expect(parseReply(block({ roles: {} })).error).toBe('ark block: roles needs planner, builders, codeReview or securityReview');
-  expect(parseReply(block({ roles: { builders: ['dev'] }, next: 'dev' })).error).toBe('ark block: use exactly one of team, next, ask, plan, review, roles');
+  expect(parseReply(block({ roles: { builders: ['dev'] }, next: 'dev' })).error).toMatch(/use exactly one/);
 });
 
 test('a phase heading may name its builder', () => {
@@ -268,6 +300,21 @@ test('NOTES.review gives a fresh reviewer the user requirements and the builder 
   expect(long).toContain('o'.repeat(4000) + ' [cut]');
   expect(long).not.toContain('o'.repeat(4001));
   expect(NOTES.review({ kind: 'code', phase: 'P', diff: 'D', worktree: 'W' })).not.toContain("The user's requests");
+});
+test('role prompts describe required proof, steering and permitted skill alternatives', () => {
+  for (const prompt of [MEMBER_PROTOCOL, HEAD_PROTOCOL, NOTES.easyPlan, NOTES.autoBudget]) {
+    expect(prompt).toContain('"plan":true,"requirements"');
+    expect(prompt).toContain('successful build check on the final revision');
+  }
+  expect(BUILDER_PROTOCOL).toContain('an already permitted alternative');
+  expect(BUILDER_PROTOCOL).toContain('a fenced code block tagged ark containing this JSON object: {"delegate":');
+  expect(REVIEWER_PROTOCOL).toContain('independently observed evidence');
+  expect(NOTES.review({ kind: 'code', phase: 'P', diff: 'D', worktree: 'W', requirements: [requirement], denied: true })).toContain(NOTES.developDenied);
+  const alignment = NOTES.align({ requirements: [requirement], request: 'Keep filtered rows only.', phaseCount: 2 });
+  expect(alignment).toContain('"align":[');
+  expect(alignment).toContain('Keep the ids');
+  expect(alignment).toContain('phase indexes from 1 to 2');
+  expect(alignment).toContain('Keep filtered rows only.');
 });
 
 test('a finished build cannot be built on again while its worktree has unrelated changes', () => {

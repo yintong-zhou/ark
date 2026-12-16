@@ -57,5 +57,6 @@ export function checkFinalAction(t: Thread): { worktree: string; branch: string 
   if (t.build.removed) throw new Error("This thread's worktree was removed.");
   if (t.status === 'running') throw new Error(GIT_BUSY);
   if (t.phase !== 'done') throw new Error('A new build cycle is in progress on this branch. Commit, merge and push wait for it to finish.');
+  if (t.build.execution?.outcome === 'cancelled') throw new Error('This build was cancelled before completion.');
   return { worktree: t.build.worktree, branch: t.build.branch };
 }

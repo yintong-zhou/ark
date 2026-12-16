@@ -77,7 +77,7 @@ export function CostPanel({ thread, messages, agents }: { thread: Thread; messag
         </div>
       )}
 
-      {quality && quality.phases.length > 0 && <Quality report={quality} names={names} />}
+      {quality && quality.phases.length > 0 && <Quality report={quality} names={names} showExecution={thread.phase !== 'planning'} />}
     </section>
   );
 }
@@ -99,7 +99,7 @@ function LimitRow({ name, w }: { name: string; w: WindowMove }) {
 const SIZE = { minor: 'minor', normal: 'normal', major: 'major' } as const;
 
 /** Quality per task: each build phase of this cycle, its size, builder, cost and how often it was sent back. */
-function Quality({ report: r, names }: { report: QualityReport; names: Record<string, string> }) {
+function Quality({ report: r, names, showExecution }: { report: QualityReport; names: Record<string, string>; showExecution: boolean }) {
   const sizes = (['minor', 'normal', 'major'] as const).filter((s) => r.bySize[s]);
   return (
     <div className="flex flex-col gap-[12px] border-t border-divider pt-[20px]">
@@ -121,7 +121,7 @@ function Quality({ report: r, names }: { report: QualityReport; names: Record<st
             p.rounds > 0 && `sent back ${p.rounds}`,
             p.findings > 0 && `${p.findings} finding${p.findings === 1 ? '' : 's'}`,
           ].filter(Boolean);
-          const warn = [p.failedChecks > 0 && `${p.failedChecks} check${p.failedChecks === 1 ? '' : 's'} failed`, p.outcome === 'blocked' && 'blocked'].filter(Boolean);
+          const warn = [p.failedChecks > 0 && `${p.failedChecks} check${p.failedChecks === 1 ? '' : 's'} failed`, (p.outcome === 'blocked' || p.outcome === 'partial') && p.outcome].filter(Boolean);
           return (
             <li key={i} className="flex gap-[12px] py-1">
               <span className={`pt-[2px] font-mono text-[11px] ${p.outcome === 'running' ? 'text-accent-ink' : 'text-muted'}`}>{String(i + 1).padStart(2, '0')}</span>
@@ -137,6 +137,7 @@ function Quality({ report: r, names }: { report: QualityReport; names: Record<st
         })}
       </ol>
       <div className="flex flex-col gap-[2px] font-mono text-[10.5px] leading-[1.5] text-muted">
+        {showExecution && r.execution && <>{r.execution.total > 0 && <span>Requirements verified: {r.execution.verified}/{r.execution.total}</span>}<span>Attempts: {r.execution.attempts} - repeated requirement attempts: {r.execution.retries}</span><span>Recovered after failure: {r.execution.recovered}/{r.execution.failed} requirements</span></>}
         <span>Planning and coordination: {spendText(r.planning)}</span>
         {r.earlier.tokens > 0 && <span>Earlier build cycles: {spendText(r.earlier)}</span>}
         {r.after.tokens > 0 && <span>Summary and follow-ups: {spendText(r.after)}</span>}

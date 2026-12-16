@@ -4,6 +4,8 @@ import type { TokenCount } from './types';
 import type { PermissionMode } from './permissions';
 import type { EngineAssignment } from './agent-problems';
 import type { LimitChoice } from './limit';
+import type { CheckRecord, ExecutionState, RequirementInput } from './execution';
+export type * from './execution';
 
 export const MANAGER = 'head-of-staff';
 export const LEGACY_MANAGER = 'project-manager';
@@ -37,6 +39,7 @@ export type PhaseStep = 'develop' | 'review' | 'security' | 'blocked' | 'done';
 /** The planner's estimate of a phase's weight (absent = normal): it picks the tier its builder and reviewers run at. */
 export type PhaseSize = 'minor' | 'major';
 export type BuildPhase = {
+  checkResults?: CheckRecord[];
   title: string; text: string; step: PhaseStep;
   builder?: string;
   size?: PhaseSize;
@@ -50,12 +53,13 @@ export type BuildPhase = {
 };
 /** One build cycle's plan file and phases. */
 export type ReviewContext = { roles: Roles; waived: ReviewKind[] };
-export type BuildCycle = { plan: string; phases: BuildPhase[]; reviewContext?: ReviewContext };
+export type BuildCycle = { plan: string; phases: BuildPhase[]; reviewContext?: ReviewContext; execution?: ExecutionState };
 /**
  * `removed` is set once the worktree is removed and never cleared. Each approved follow-up plan is a new cycle in the
  * same worktree: `cycle` counts them (absent = 1) and `previous` keeps the earlier ones, oldest first.
  */
 export type Build = {
+  execution?: ExecutionState;
   worktree: string; branch: string; plan: string; phases: BuildPhase[]; current: number; removed?: true; cycle?: number; previous?: BuildCycle[];
   reviewContext?: ReviewContext;
   summaryAt?: number; // last seq the cycle's summary reads; later messages are answered after it, also after a restart
@@ -66,8 +70,10 @@ export type Control =
   | { kind: 'next'; agent: string; level?: Level }
   | { kind: 'ask'; question: string; choices: string[]; routine?: boolean }
   | { kind: 'git'; action: 'commit' | 'merge' | 'push' }
-  | { kind: 'plan' }
-  | { kind: 'review'; pass: boolean; findings: string[] };
+  | { kind: 'plan'; requirements?: RequirementInput[] }
+  | { kind: 'align'; requirements: RequirementInput[] }
+  | { kind: 'delegate'; agent: string; mode: 'consult' | 'notify'; task: string; requirements: string[] }
+  | { kind: 'review'; pass: boolean; findings: string[]; verified?: { id: string; detail: string }[] };
 type Base = { seq: number; at: number };
 export type ThreadMessage = Base & (
   | { kind: 'user'; text: string; attachments?: Attachment[] }

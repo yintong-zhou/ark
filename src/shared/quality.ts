@@ -5,7 +5,7 @@ import type { Build, ThreadMessage } from './thread';
 import type { TokenCount } from './types';
 
 export type SizeName = 'minor' | 'normal' | 'major';
-export type Outcome = 'done' | 'blocked' | 'running' | 'pending';
+export type Outcome = 'done' | 'blocked' | 'partial' | 'running' | 'pending';
 export type Spend = { tokens: number; usd: number; unpriced: boolean }; // usd sums the priced models only
 export type PhaseReport = Spend & { title: string; size: SizeName; builder?: string; rounds: number; findings: number; failedChecks: number; outcome: Outcome };
 export type QualityReport = {
@@ -18,6 +18,7 @@ export type QualityReport = {
   perDone?: number;  // tokens per done phase
   bySize: Partial<Record<SizeName, { phases: number; tokens: number; passed: number; done: number }>>;
   flags: string[];
+  execution?: { verified: number; total: number; attempts: number; retries: number; recovered: number; failed: number };
 };
 
 const empty = (): Spend => ({ tokens: 0, usd: 0, unpriced: false });
@@ -35,7 +36,7 @@ export function qualityReport(messages: ThreadMessage[], build: Build | undefine
   const phases: PhaseReport[] = build.phases.map((p, i) => ({
     ...empty(), title: p.title, size: p.size ?? 'normal', ...(p.builder && { builder: p.builder }),
     rounds: p.rounds, findings: p.notes, failedChecks: p.failedChecks ?? 0,
-    outcome: p.step === 'done' ? 'done' : p.step === 'blocked' ? 'blocked' : i === build.current ? 'running' : i < build.current ? 'done' : 'pending',
+    outcome: phaseOutcome(build, i),
   }));
   const planning = empty();
   const earlier = empty();
@@ -74,8 +75,42 @@ export function qualityReport(messages: ThreadMessage[], build: Build | undefine
   return {
     phases, planning, earlier, after, total, firstPass: { passed, done: done.length },
     ...(done.length && { perDone: Math.round(phases.reduce((n, p) => n + (p.outcome === 'done' ? p.tokens : 0), 0) / done.length) }),
-    bySize, flags,
+    bySize, flags, ...(build.execution && { execution: executionMetrics(build.execution) }),
   };
+}
+
+function phaseOutcome(build: Build, index: number): Outcome {
+  const phase = build.phases[index];
+  const execution = build.execution;
+  const requirements = execution?.requirements.filter((r) => r.phase === index + 1 && r.status !== 'superseded');
+  const incomplete = requirements?.some((r) => r.status !== 'verified');
+  if (requirements?.some((r) => r.status === 'blocked')) return 'blocked';
+  if (incomplete && execution && ['partial', 'blocked', 'cancelled'].includes(execution.outcome)) return 'partial';
+  if (incomplete && index < build.current) return 'partial';
+  if (phase.step === 'done') return incomplete ? 'partial' : 'done';
+  return phase.step === 'blocked' ? 'blocked' : index === build.current ? 'running' : index < build.current ? 'done' : 'pending';
+}
+
+/** Count a recovery only when current evidence was recorded after the last failed attempt. */
+function executionMetrics(execution: NonNullable<Build['execution']>): NonNullable<QualityReport['execution']> {
+  const requirements = execution.requirements.filter((r) => r.status !== 'superseded');
+  const ids = new Set(requirements.map((r) => r.id));
+  const failed = new Map<string, number>();
+  const seen = new Set<string>();
+  let retries = 0;
+  for (const attempt of execution.attempts) {
+    for (const id of attempt.requirements) {
+      if (!ids.has(id)) continue;
+      if (seen.has(id)) retries += 1;
+      seen.add(id);
+      if (attempt.outcome === 'failed') failed.set(id, Math.max(failed.get(id) ?? 0, attempt.endedAt ?? attempt.at));
+    }
+  }
+  const recovered = requirements.filter((r) => {
+    const failure = failed.get(r.id);
+    return failure !== undefined && r.status === 'verified' && !!execution.revision && r.evidence?.revision === execution.revision && r.evidence.at >= failure;
+  }).length;
+  return { verified: requirements.filter((r) => r.status === 'verified').length, total: requirements.length, attempts: execution.attempts.length, retries, recovered, failed: failed.size };
 }
 
 const count = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
@@ -93,6 +128,7 @@ export function qualityLines(r: QualityReport, names: Record<string, string> = {
     ...(r.earlier.tokens ? [`Earlier build cycles: ${spendText(r.earlier)}`] : []),
     ...(r.after.tokens ? [`Summary and follow-ups: ${spendText(r.after)}`] : []),
     `Total: ${spendText(r.total)}; first pass ${r.firstPass.passed}/${r.firstPass.done} done phases${r.perDone !== undefined ? `; ${count.format(r.perDone)} tokens per done phase` : ''}`,
+    ...(r.execution ? [`Requirements verified: ${r.execution.verified}/${r.execution.total}; attempts ${r.execution.attempts}; repeated requirement attempts ${r.execution.retries}; recovered after failure ${r.execution.recovered}/${r.execution.failed}`] : []),
     ...r.flags,
   ];
 }

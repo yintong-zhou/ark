@@ -42,6 +42,7 @@ test('a final Git action needs a finished, quiet thread whose worktree is still 
   expect(() => checkFinalAction(withBuild({ phase: 'build', status: 'idle' }))).toThrow(cycle);
   expect(() => checkFinalAction(withBuild({ phase: 'done' }, { removed: true }))).toThrow("This thread's worktree was removed.");
   expect(() => checkFinalAction(thread({ phase: 'done' }))).toThrow('This thread has no build.');
+  expect(() => checkFinalAction(withBuild({ phase: 'done' }, { execution: { outcome: 'cancelled' } }))).toThrow('This build was cancelled before completion.');
 });
 
 test('checkRemovable allows only done, idle threads', () => {

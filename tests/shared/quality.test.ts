@@ -61,3 +61,27 @@ test('flags a minor phase sent back, a major phase that passed clean, and planni
   expect(lines[0]).toContain('Tiny [minor]');
   expect(lines).toContain("Planning and coordination used 90% of this cycle's tokens.");
 });
+
+test('execution metrics count verified requirements and recovery without counting superseded requirements', () => {
+  const execution = {
+    version: 1, requestSeq: 1, alignedSeq: 1, outcome: 'partial', denied: [], delegations: [], revision: 'rev', budget: { limit: 20, used: 2, spentUsd: 0 },
+    requirements: [
+      { id: 'a', title: 'A', phase: 1, priority: 1, dependsOn: [], expected: 'proof', proof: 'check', status: 'verified', evidence: { source: 'check', detail: 'build', revision: 'rev', at: 2 } },
+      { id: 'b', title: 'B', phase: 1, priority: 1, dependsOn: [], expected: 'proof', proof: 'manual', status: 'blocked' },
+      { id: 'c', title: 'C', phase: 1, priority: 1, dependsOn: [], expected: 'proof', proof: 'manual', status: 'superseded' },
+    ],
+    attempts: [
+      { key: '1', kind: 'verify', requirements: ['a'], phase: 1, strategy: 'test', at: 1, outcome: 'failed' },
+      { key: '2', kind: 'verify', requirements: ['a'], phase: 1, strategy: 'test again', at: 2, outcome: 'succeeded' },
+    ],
+  } as NonNullable<Build['execution']>;
+  const report = qualityReport([], build([phase({ step: 'done' })], { execution }))!;
+  expect(report.phases[0].outcome).toBe('blocked');
+  expect(report.execution).toEqual({ verified: 1, total: 2, attempts: 2, retries: 1, recovered: 1, failed: 1 });
+  const noProof = { ...execution, requirements: execution.requirements.map((r) => r.id === 'a' ? { ...r, evidence: undefined } : r), attempts: [...execution.attempts, { ...execution.attempts[1], kind: 'delegate' as const }] };
+  expect(qualityReport([], build([phase()], { execution: noProof }))!.execution?.recovered).toBe(0);
+  const staleProof = { ...execution, revision: 'new' };
+  expect(qualityReport([], build([phase()], { execution: staleProof }))!.execution?.recovered).toBe(0);
+  const superseded = { ...execution, requirements: execution.requirements.map((r) => r.id === 'a' ? { ...r, status: 'superseded' as const } : r) };
+  expect(qualityReport([], build([phase()], { execution: superseded }))!.execution).toMatchObject({ failed: 0, recovered: 0, retries: 0 });
+});

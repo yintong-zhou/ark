@@ -373,7 +373,8 @@ export function registerIpc({ win, usage, history, statusline, userData, catalog
   });
   handle('threads:approve-team', (id, ids) => conductor.approveTeam(uuid(id, 'thread'), agentIds(ids)));
   handle('threads:react', (id, n, emoji) => conductor.react(uuid(id, 'thread'), seq(n), reaction(emoji)));
-  handle('threads:start-developer', (id) => conductor.startDeveloper(uuid(id, 'thread')));
+  handle('threads:start-developer', (id, maxUsd) => conductor.startDeveloper(uuid(id, 'thread'), maxUsd));
+  handle('threads:execution', (id, action, requirementId) => conductor.execution(uuid(id, 'thread'), action, requirementId));
   handle('threads:answer', (id, n, allow) => conductor.answer(uuid(id, 'thread'), seq(n), bool(allow)));
   handle('threads:pause', (id) => conductor.pause(uuid(id, 'thread')));
   // The choice (engine, model, effort) is checked by the conductor against the card's own list.

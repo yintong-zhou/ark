@@ -2,7 +2,7 @@ import { StateIcon } from './Icons';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { AgentDef, EngineId } from '@shared/agent-file';
 import { EFFORTS, ENGINE_LABEL, type LimitChoice } from '@shared/limit';
-import { MANAGER, type BuildPhase, type Control, type PhaseStep, type Roles, type ThreadMessage } from '@shared/thread';
+import { MANAGER, type BuildPhase, type Control, type ExecutionState, type PhaseStep, type RequirementInput, type Roles, type ThreadMessage } from '@shared/thread';
 import { parsePhases } from '@shared/plan';
 import { roleLabels } from '@shared/roles';
 import { AgentAvatar } from './Avatar';
@@ -84,7 +84,8 @@ function TeamCard({ control, name, agents, active, pending, approve }: {
   );
 }
 
-export function PlanCard({ text, active, pending, start, roles, name, onLink }: { text: string; active: boolean; pending: boolean; start: () => void; roles?: Roles; name: (id: string) => string; onLink?: (href: string) => void }) {
+export function PlanCard({ text, active, pending, start, roles, name, onLink, requirements, ask }: { text: string; active: boolean; pending: boolean; start: (maxUsd?: number) => void; roles?: Roles; name: (id: string) => string; onLink?: (href: string) => void; requirements?: RequirementInput[]; ask?: boolean }) {
+  const [limit, setLimit] = useState('');
   const phases = parsePhases(text);
   const builds = phases.map((phase, i) => {
     const id = phase.builder && roles?.builders.includes(phase.builder) ? phase.builder : roles?.builders[0];
@@ -102,9 +103,12 @@ export function PlanCard({ text, active, pending, start, roles, name, onLink }: 
         <p>{`Code review: ${roles?.codeReview ? name(roles.codeReview) : 'none'}`}</p>
         <p>{`Security review: ${roles?.securityReview ? name(roles.securityReview) : 'none'}`}</p>
       </div>
+      {!!requirements?.length && <ul className="mt-1 text-muted">{requirements.map((r) => <li key={r.id} className="mt-1"><span className="text-secondary">Phase {r.phase}: {r.title}</span><br />Expected ({r.proof}): {r.expected}{r.check ? ` - ${r.check}` : ''}{r.dependsOn.length ? ` - Depends on: ${r.dependsOn.join(', ')}` : ''}</li>)}</ul>}
       {active && (
         <div className="mt-2">
-          <button onClick={start} disabled={pending} className={CTA}><StateIcon kind="start" />Start build</button>
+          {ask && <label className="mb-1 flex flex-col gap-1 text-muted">Build cost limit (USD) <input type="number" min="0.01" step="0.01" value={limit} onChange={(e) => setLimit(e.target.value)} className="rounded border border-border bg-primary px-1 text-secondary" />
+            <span>Estimated between turns. A turn can exceed this amount. Unpriced models pause the build.</span></label>}
+          <button onClick={() => start(limit ? Number(limit) : undefined)} disabled={pending || (!!limit && (!Number.isFinite(Number(limit)) || Number(limit) <= 0))} className={CTA}><StateIcon kind="start" />Start build</button>
         </div>
       )}
     </Card>
@@ -115,19 +119,23 @@ const STATE: Record<PhaseStep, string> = { develop: 'In progress', review: 'In r
 const ORDER: PhaseStep[] = ['develop', 'review', 'security', 'done'];
 
 /** One build phase: where it stands, and what each step of it has done. Reads the live phase, so it updates in place. */
-export function PhaseCard({ phase, index, total, builder, reviews }: { phase: BuildPhase; index: number; total: number; builder?: string; reviews: { code: boolean | undefined; security: boolean | undefined } }) {
+export function PhaseCard({ phase, index, total, builder, reviews, execution }: { phase: BuildPhase; index: number; total: number; builder?: string; reviews: { code: boolean | undefined; security: boolean | undefined }; execution?: ExecutionState }) {
   // a blocked phase stopped in the step it was sent back from; show it as the current development one
   const at = phase.step === 'blocked' ? 0 : ORDER.indexOf(phase.step);
   const finished = phase.step === 'done';
-  const state = (i: number) => (i < at || finished ? 'done' : i === at ? 'running' : 'pending') as 'done' | 'running' | 'pending';
-  const checks = phase.checks === undefined ? undefined : phase.checks.length === 0 ? 'None' : phase.checks.join(', ');
+  const requirements = execution?.requirements.filter((r) => r.phase === index + 1 && r.status !== 'superseded');
+  const incomplete = requirements?.some((r) => r.status !== 'verified');
+  const phaseLabel = requirements?.some((r) => r.status === 'blocked') ? 'Blocked' : incomplete && (finished || execution?.outcome === 'partial' || execution?.outcome === 'cancelled') ? 'Partial' : STATE[phase.step];
+  const state = (i: number) => (i < at || finished ? 'done' : i === at && phase.step !== 'blocked' ? 'running' : 'pending') as 'done' | 'running' | 'pending';
+  const checks = phase.checkResults ? (phase.checkResults.length ? phase.checkResults.map((r) => `${r.script}: ${r.outcome}`).join(', ') : 'None') : phase.checks === undefined ? undefined : phase.checks.length === 0 ? 'None' : phase.checks.join(', ');
+  const checksPassed = phase.checkResults ? phase.checkResults.length > 0 && phase.checkResults.every((r) => r.outcome === 'passed') : !!phase.checks?.length;
   const step = (i: number, ran: boolean | undefined, ok: string, running: string) => (ran === undefined ? 'Unknown' : !ran ? 'Skipped' : state(i) === 'done' ? ok : state(i) === 'running' ? running : 'Waiting');
   // the pipeline: Development, Review, Security, Checks, as equal columns split by hairlines
   const columns: { label: string; value: string; state: 'done' | 'running' | 'pending' }[] = [
     { label: 'development', value: builder ?? 'Builder', state: state(0) },
     { label: 'review', value: step(1, reviews.code, `${phase.notes} note${phase.notes === 1 ? '' : 's'}`, 'In review'), state: reviews.code ? state(1) : 'pending' },
     { label: 'security', value: step(2, reviews.security, 'Passed', 'In review'), state: reviews.security ? state(2) : 'pending' },
-    { label: 'checks', value: checks ?? (at === 0 ? 'Running' : 'Waiting'), state: checks !== undefined ? 'done' : at === 0 && !finished ? 'running' : 'pending' },
+    { label: 'checks', value: checks ?? (at === 0 && !finished && phase.step !== 'blocked' ? 'Running' : 'Waiting'), state: checksPassed ? 'done' : checks !== undefined ? 'pending' : at === 0 && !finished && phase.step !== 'blocked' ? 'running' : 'pending' },
   ];
   return (
     <div className="surface-card overflow-hidden rounded-lg bg-surface">
@@ -136,7 +144,7 @@ export function PhaseCard({ phase, index, total, builder, reviews }: { phase: Bu
         <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium text-secondary">{phase.title}</span>
         <span className="inline-flex shrink-0 items-center gap-[7px] font-mono text-[10.5px] uppercase text-text-2">
           {phase.step === 'develop' || phase.step === 'review' || phase.step === 'security' ? <span aria-hidden className="size-[6px] rounded-full bg-accent-ink breathe" /> : null}
-          {STATE[phase.step]}
+          {phaseLabel}
         </span>
       </div>
       {/* the pipeline: equal columns split by hairlines; the running step gets a faint Signal tint */}
@@ -147,7 +155,7 @@ export function PhaseCard({ phase, index, total, builder, reviews }: { phase: Bu
               {c.state === 'done' && <StateIcon kind="check" className="size-[12px] text-accent-ink" />}
               {c.label}
             </span>
-            <span className={`truncate text-[12.5px] ${c.state === 'running' ? 'text-secondary' : 'text-text-2'}`}>{c.value}</span>
+            <span className={`break-words text-[12.5px] ${c.state === 'running' ? 'text-secondary' : 'text-text-2'}`}>{c.value}</span>
           </li>
         ))}
       </ul>
