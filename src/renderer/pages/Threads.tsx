@@ -57,7 +57,7 @@ const trail = (t: Thread) =>
 /** Threads on the left, conversation/editor in the middle, Team/Files/Git on the right. */
 export function Threads({ ws, project, draft, onDraft, problem, attempt, onAddProject }: Props) {
   const [text, setText] = useState('');
-  const [permissionMode, setPermissionMode] = useState<PermissionMode>('auto');
+  const [permissionMode, setPermissionMode] = useState<PermissionMode>('full');
   const [filter, setFilter] = useState<string>(); // a #tag the thread list is narrowed to
   const mine = ws.threads.filter((t) => t.projectId === project?.id);
   const thread = draft ? undefined : mine.find((t) => t.id === ws.selected);

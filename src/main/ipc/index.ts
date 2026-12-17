@@ -318,7 +318,7 @@ export function registerIpc({ win, usage, history, statusline, userData, catalog
     views.destroyAll();
   });
   handle('chat:start', async (id, dir, mode) => {
-    const started = await runner.start(agentId(id), projectDir(dir), mode === undefined ? 'ask' : permissionMode(mode));
+    const started = await runner.start(agentId(id), projectDir(dir), mode === undefined ? 'full' : permissionMode(mode));
     chats.set(started.chatId, projectDir(dir));
     return started;
   });
@@ -357,7 +357,7 @@ export function registerIpc({ win, usage, history, statusline, userData, catalog
   const textOrFiles = (text: unknown, files: Upload[]) => (files.length > 0 && text === '' ? '' : messageText(text));
   handle('threads:create', (projectId, text, files, mode) => {
     const f = uploads(files);
-    return conductor.create(uuid(projectId, 'project'), textOrFiles(text, f), f, mode === undefined ? 'auto' : permissionMode(mode));
+    return conductor.create(uuid(projectId, 'project'), textOrFiles(text, f), f, mode === undefined ? 'full' : permissionMode(mode));
   });
   handle('threads:set-permission-mode', (id, mode) => conductor.setPermissionMode(uuid(id, 'thread'), permissionMode(mode)));
   handle('threads:set-agent-permission-mode', (id, agent, mode) =>

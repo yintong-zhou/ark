@@ -113,7 +113,7 @@ worktrees and original folder. Running threads are paused. Add the same folder a
 - **Permissions**: each thread has its own permission menu alongside the composer, set before you start it and changeable later
   (a change stops the thread's agent sessions, so no agent keeps working under the old setting; send a message to continue):
   - **Ask for approval**: you approve the team and the plan, and every risky action shows a card.
-  - **Approve for me** (the default for new threads): the team picks its members, agrees on routine choices and goes from
+  - **Approve for me**: the team picks its members, agrees on routine choices and goes from
     a valid plan straight into the build. Members' questions go to the Head of Staff, who asks you only about
     missing intent, scope changes, sensitive decisions or real blockers. Ark itself allows only edits inside the worktree
     (not `.git`, `.claude`, `.codex`, `.env*` or credential files) and, once you allow the repository's code (see
@@ -122,7 +122,7 @@ worktrees and original folder. Running threads are paused. Add the same folder a
     only a short list of harmless flags (flags that write output, set a root or load a plugin or another config need a
     card); anything else, including compound shell commands, still shows a card. A Codex builder cannot run in Ask or
     Auto because its protocol has no complete pre-action gate. Automatic routing gives this role to Claude.
-  - **Full access**: the builder's tools run without approval prompts, including writes outside the worktree and network
+  - **Full access** (the default for new threads): the builder's tools run without approval prompts, including writes outside the worktree and network
     access. Read-only agents stay read-only in every mode.
   Threads created before this setting existed open as **Ask for approval**.
 - **Individual permissions**: open **Team** and select the mode under an agent's name, including the Head of Staff.

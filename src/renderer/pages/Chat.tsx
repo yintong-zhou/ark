@@ -36,7 +36,7 @@ export function Chat({ agentId }: { agentId: string }) {
   const [problem, setProblem] = useState<string>();
   const [text, setText] = useState('');
   const [document, setDocument] = useState<{ name: string; text: string }>();
-  const [mode, setMode] = useState<PermissionMode>('ask');
+  const [mode, setMode] = useState<PermissionMode>('full');
   const end = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
