@@ -44,6 +44,7 @@ export function startClaudeSession(o: {
   let model = '';
   let lastRequest: number | undefined; // context filled by the turn's last request (the final assistant event)
   let stderr = '';
+  let compaction: 'running' | 'done' | undefined; // set by compact(); done once Claude reports the compact boundary
   let refused: UsageWindow | undefined; // the window a rate_limit_event marked as rejected during this turn
   const pending = new Map<string, { input: Record<string, unknown>; tool: string }>();
   let shellStateKnown = true; // arbitrary approved commands can change cwd, aliases or the shell environment
@@ -79,6 +80,8 @@ export function startClaudeSession(o: {
     } else if (!checked) {
       // Output before any init means the check never ran: same as a failed check.
       if (line.type === 'assistant' || line.type === 'result' || line.type === 'control_request') isolationStop('no init event');
+    } else if (line.type === 'system' && line.subtype === 'compact_boundary') {
+      if (compaction) compaction = 'done';
     } else if (line.type === 'control_request') {
       const id = str(line.request_id);
       const req = obj(line.request);
@@ -111,9 +114,11 @@ export function startClaudeSession(o: {
       pending.clear();
       const window = refused;
       refused = undefined;
+      const notCompacted = compaction === 'running'; // a /compact that did nothing still ends as a plain success
+      compaction = undefined;
       // A usage limit comes back as subtype success with is_error and the limit text as the result.
-      if (line.subtype !== 'success' || line.is_error === true) {
-        const detail = str(line.result) || (str(line.subtype) ?? 'unknown result');
+      if (line.subtype !== 'success' || line.is_error === true || notCompacted) {
+        const detail = str(line.result) || (notCompacted ? 'Claude did not compact the session' : (str(line.subtype) ?? 'unknown result'));
         if (window || isLimitText(str(line.result))) return emit({ type: 'error', kind: 'limit', engine: 'claude', detail, window });
         return emit({ type: 'error', kind: 'engine', detail: line.subtype !== 'success' ? (str(line.subtype) ?? 'unknown result') : detail });
       }
@@ -137,9 +142,14 @@ export function startClaudeSession(o: {
       busy = true;
       lastRequest = undefined;
       refused = undefined;
+      compaction = undefined;
       const pictures = images.map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.mime, data: i.data } }));
       const msg = { type: 'user', message: { role: 'user', content: [...pictures, { type: 'text', text }] } };
       child.stdin.write(JSON.stringify(msg) + '\n');
+    },
+    compact() {
+      this.send('/compact');
+      compaction = 'running';
     },
     stop() {
       if (ended) return;

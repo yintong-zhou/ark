@@ -28,7 +28,7 @@ import { checkFinalAction, gitRoot } from '../services/git/rules';
 import { discardThreadWorktree, pruneWorktrees, removeWorktree, worktreeRows, type WorktreeDeps } from '../services/git/worktrees';
 import type { HistoryStore } from '../services/history';
 import { listShells, termData, Terminals, termSize, type Shell } from '../services/terminals';
-import { readHandoffThresholds, writeHandoffThreshold, readHead, writeHead, readView, writeView, readTheme, writeTheme } from '../services/settings';
+import { readContextMode, writeContextMode, readHandoffThresholds, writeHandoffThreshold, readHead, writeHead, readView, writeView, readTheme, writeTheme } from '../services/settings';
 import { arkSkillDir, importSkill, type SkillEntry } from '../services/skills';
 import {
   connectStatusline,
@@ -181,6 +181,11 @@ export function registerIpc({ win, usage, history, statusline, userData, catalog
   handle('settings:set-handoff-threshold', (engine, percent) => {
     if ((engine !== 'claude' && engine !== 'codex') || typeof percent !== 'number') throw new Error('invalid handoff threshold');
     writeHandoffThreshold(userData, engine, percent);
+  });
+  handle('settings:get-context-mode', () => readContextMode(userData));
+  handle('settings:set-context-mode', (m) => {
+    if (m !== 'handoff' && m !== 'compact') throw new Error('invalid context mode');
+    writeContextMode(userData, m);
   });
 
   handle('catalog:list', () => catalog.list());

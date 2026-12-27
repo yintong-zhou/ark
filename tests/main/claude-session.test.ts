@@ -421,3 +421,30 @@ test('another is_error result is an engine error with its text', async () => {
   await flush();
   expect(events).toEqual([{ type: 'error', kind: 'engine', detail: 'API Error: 500' }]);
 });
+
+test('compact succeeds only when Claude reports the compact boundary', async () => {
+  const { child, session, events } = start();
+  session.compact();
+  expect(session.busy).toBe(true);
+  expect(JSON.parse(child.written()[0]).message.content).toEqual([{ type: 'text', text: '/compact' }]);
+  child.emitLine(init);
+  child.emitLine({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'manual', pre_tokens: 90000 } });
+  child.emitLine(result);
+  await flush();
+  expect(events).toEqual([expect.objectContaining({ type: 'turn' })]);
+  expect(session.busy).toBe(false);
+
+  // What claude 2.1.358 answers when it compacts nothing: a success, with the reason as its result.
+  events.length = 0;
+  session.compact();
+  child.emitLine({ type: 'result', subtype: 'success', is_error: false, result: 'Error: No messages to compact', usage: {}, modelUsage: {} });
+  await flush();
+  expect(events).toEqual([{ type: 'error', kind: 'engine', detail: 'Error: No messages to compact' }]);
+
+  // The next normal turn is not held to the boundary.
+  events.length = 0;
+  session.send('hi');
+  child.emitLine(result);
+  await flush();
+  expect(events).toEqual([expect.objectContaining({ type: 'turn' })]);
+});

@@ -203,9 +203,17 @@ worktrees and original folder. Running threads are paused. Add the same folder a
   is told to run `npm ci` / `npm --prefix web ci`, or to create a git-ignored `.venv` that Ark then uses for the Python checks.
   Installing is one approval card per thread outside Full access; Ark never installs anything by itself.
 
-If Ark is closed during a turn, the thread notes it and continues when you send a message. A long agent session is
-handed off to a fresh one at 40% of its context by default (change it per engine under **Settings > General**; the theme and usage view live
-there too, the status line under **Settings > Integrations**), so a thread can run for a long time.
+If Ark is closed during a turn, the thread notes it and continues when you send a message.
+
+A planning session that ends a turn at 40% of its context or more does one of two things, so a thread can run for a long
+time. Choose which, and the percentage per engine, under **Settings > General > Long sessions**:
+
+- **Handoff** (default): the agent writes notes for itself and restarts in a fresh session.
+- **Auto compact**: Claude Code or Codex summarizes the conversation and the same session goes on. If the engine cannot
+  compact, the thread says why and the agent hands off instead. If the session is lost (Ark restarts, you pause the agent
+  during its turn), the new one reads the thread again from the last handoff, or from the start.
+
+The theme and usage view live under **Settings > General** too, the status line under **Settings > Integrations**.
 
 `npm run test:live` also starts a real thread on the light tier and checks that the Head of Staff answers with a team
 proposal or a question, runs the approval round trip (deny and allow) with a Claude build agent, and checks that a

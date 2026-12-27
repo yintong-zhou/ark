@@ -8,6 +8,8 @@ import type { ChatEvent } from '@shared/types';
 export interface EngineSession {
   readonly busy: boolean;
   send(text: string, images?: ImageInput[]): void;
+  /** Starts a turn that only compacts the session's context. It ends with a turn event, or an error when nothing was compacted. */
+  compact(): void;
   stop(): void;
   /** Answers an approval event. Throws 'This request is no longer pending' for an unknown or already answered id. */
   answer(id: string, allow: boolean): void;

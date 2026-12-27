@@ -172,7 +172,16 @@ export class AgentRunner {
   }
 
   /** Sends one message and waits for the turn to end. Rejects on an engine error, on timeout, or when stop(chatId) runs first. */
-  async turn(chatId: string, text: string, timeoutMs = 900_000, timeoutMessage = 'The agent timed out', images?: ImageInput[]): Promise<TurnResult> {
+  turn(chatId: string, text: string, timeoutMs = 900_000, timeoutMessage = 'The agent timed out', images?: ImageInput[]): Promise<TurnResult> {
+    return this.wait(chatId, () => this.send(chatId, text, images), timeoutMs, timeoutMessage);
+  }
+
+  /** Compacts the chat's context and waits for it; the session goes on. Rejects like turn(), and when nothing was compacted. */
+  async compact(chatId: string): Promise<void> {
+    await this.wait(chatId, () => this.session(chatId).compact(), 900_000, 'The compaction timed out');
+  }
+
+  private async wait(chatId: string, start: () => void, timeoutMs: number, timeoutMessage: string): Promise<TurnResult> {
     let off = () => {};
     let timer: NodeJS.Timeout | undefined;
     try {
@@ -188,7 +197,7 @@ export class AgentRunner {
         });
         timer = setTimeout(() => reject(new Error(timeoutMessage)), timeoutMs);
         try {
-          this.send(chatId, text, images);
+          start();
         } catch (e) {
           reject(e);
         }
@@ -200,17 +209,19 @@ export class AgentRunner {
     }
   }
 
-  send(chatId: string, text: string, images?: ImageInput[]): void {
+  private session(chatId: string): EngineSession {
     const s = this.live.get(chatId);
     if (!s) throw new Error('Unknown chat');
-    s.session.send(text, images); // busy and session ended propagate
+    return s.session;
+  }
+
+  send(chatId: string, text: string, images?: ImageInput[]): void {
+    this.session(chatId).send(text, images); // busy and session ended propagate
   }
 
   /** Answers an approval event of the chat's session. Unknown chat or a no-longer-pending id throws. */
   answer(chatId: string, id: string, allow: boolean): void {
-    const s = this.live.get(chatId);
-    if (!s) throw new Error('Unknown chat');
-    s.session.answer(id, allow);
+    this.session(chatId).answer(id, allow);
   }
 
   stop(chatId: string): void {

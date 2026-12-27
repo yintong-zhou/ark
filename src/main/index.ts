@@ -19,7 +19,7 @@ import { cleanEnv } from './services/engines/isolation';
 import { readHead } from './services/settings';
 import { HistoryStore } from './services/history';
 import { indexSkills, personalSkills } from './services/skills';
-import { readHandoffThresholds } from './services/settings';
+import { readContextMode, readHandoffThresholds } from './services/settings';
 import type { StatuslinePaths } from './services/statusline';
 import { Conductor } from './services/threads/conductor';
 import { threadGit } from './services/git/repo';
@@ -160,7 +160,7 @@ app.whenReady().then(() => {
     const p = store.projects().find((x) => x.id === t.projectId);
     return p && t.build && !t.build.removed ? threadGitLines(await threadGit(p.dir, t.build.worktree, t.build.branch)) : undefined;
   };
-  const conductor = new Conductor({ store, catalog, head: () => readHead(userData), runner, workspace, handoffThreshold: (engine) => readHandoffThresholds(userData)[engine], worktrees: join(userData, 'worktrees'), windows: (e) => usage.get().agents.find((a) => a.id === e), gitState });
+  const conductor = new Conductor({ store, catalog, head: () => readHead(userData), runner, workspace, handoffThreshold: (engine) => readHandoffThresholds(userData)[engine], contextMode: () => readContextMode(userData), worktrees: join(userData, 'worktrees'), windows: (e) => usage.get().agents.find((a) => a.id === e), gitState });
   const win = createWindow(userData);
   conductor.onUpdate((u) => {
     if (!win.isDestroyed()) win.webContents.send('threads:update', u);

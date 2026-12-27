@@ -45,6 +45,10 @@ class FakeSession implements EngineSession {
   send(t: string) {
     this.sent.push(t);
   }
+  compacted = 0;
+  compact() {
+    this.compacted++;
+  }
   stop() {
     this.stopped = true;
   }
@@ -495,4 +499,18 @@ test.each(['claude', 'codex'] as const)('reports unavailable technical styles an
   const privateRoot = engine === 'claude' ? join(sessionsDir(), started.chatId, 'plugin', 'skills') : join(sessionsDir(), started.chatId, 'skills');
   expect(readdirSync(privateRoot)).toEqual(['alpha']);
   if (engine === 'claude') expect((t.claudeCalls[0].args as string[]).join(' ')).not.toContain('SECRET_SENTINEL');
+});
+
+test('compact waits for the engine and keeps the session', async () => {
+  const t = setup();
+  const { chatId } = await t.runner.startAgent(agent(), project);
+  const ok = t.runner.compact(chatId);
+  t.session.emit(turn);
+  await expect(ok).resolves.toBeUndefined();
+  const failed = t.runner.compact(chatId);
+  t.session.emit({ type: 'error', kind: 'engine', detail: 'nothing to compact' });
+  await expect(failed).rejects.toThrow('nothing to compact');
+  expect(t.session.compacted).toBe(2);
+  expect(t.session.stopped).toBe(false);
+  await expect(t.runner.compact('nope')).rejects.toThrow('Unknown chat');
 });

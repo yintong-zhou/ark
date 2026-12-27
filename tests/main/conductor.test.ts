@@ -63,6 +63,12 @@ function fakeRunner() {
         pending.set(chatId, { resolve, reject });
         deliver(agent);
       }),
+    compacts: [] as string[],
+    compactError: undefined as Error | undefined,
+    compact: async (chatId: string) => {
+      r.compacts.push(chatId);
+      if (r.compactError) throw r.compactError;
+    },
     stop: (chatId: string) => {
       r.stopped.push(chatId);
       pending.get(chatId)?.reject(new Error('stopped'));
@@ -146,6 +152,7 @@ let ws: ReturnType<typeof fakeWorkspace>;
 let worktrees: string;
 let c: Conductor;
 let windows: () => { fiveHour?: UsageWindow } | undefined;
+let contextMode: 'handoff' | 'compact';
 let projectId: string;
 beforeEach(() => {
   agents = [...SEED_AGENTS];
@@ -157,7 +164,8 @@ beforeEach(() => {
   ws = fakeWorkspace();
   worktrees = join(root, 'wt');
   windows = () => undefined;
-  c = new Conductor({ head: () => HEAD, store, catalog, runner, workspace: ws, worktrees, windows: () => windows() });
+  contextMode = 'handoff';
+  c = new Conductor({ head: () => HEAD, store, catalog, runner, workspace: ws, worktrees, windows: () => windows(), contextMode: () => contextMode });
 });
 afterEach(() => {
   c.stopAll();
@@ -539,6 +547,67 @@ test('a failed handoff drops the session and keeps the reply step', async () => 
   await idle();
   expect(runner.turns[2].chatId).not.toBe(runner.turns[0].chatId);
   expect(runner.turns[2].text).toContain('[User] Build a landing page'); // no handoff: replays from the start
+});
+
+const FULL = { tokens: { input: 600, cached: 0, output: 5 }, contextWindow: 1000 };
+
+test('auto compact keeps the same session and writes no handoff', async () => {
+  contextMode = 'compact';
+  runner.reply(MANAGER, { text: TEAM, ...FULL });
+  const t = create(projectId, 'Build a landing page');
+  await idle();
+  expect(runner.compacts).toEqual([runner.turns[0].chatId]);
+  expect(runner.stopped).toEqual([]);
+  expect(thread(t.id)).toMatchObject({ status: 'waiting', phase: 'team', handoffs: {} });
+  runner.reply(MANAGER, ark({ ask: 'Ready?' }));
+  c.approveTeam(t.id, ['planner']);
+  await idle();
+  expect(runner.turns).toHaveLength(2);
+  expect(runner.turns[1].chatId).toBe(runner.turns[0].chatId);
+  expect(runner.turns[1].text).not.toContain('[User] Build a landing page'); // only what it has not seen
+  expect(runner.turns[1].text).toContain('planner (Planner)'); // the summary may have lost the ids
+  runner.reply(MANAGER, ark({ ask: 'Anything else?' }));
+  c.send(t.id, 'Yes');
+  await idle();
+  expect(runner.turns[2].chatId).toBe(runner.turns[0].chatId);
+  expect(runner.turns[2].text).not.toContain('planner (Planner)'); // once per compaction
+});
+
+test('a failed auto compact says why and hands off instead', async () => {
+  contextMode = 'compact';
+  runner.compactError = new Error('not supported');
+  runner.reply(MANAGER, { text: TEAM, ...FULL }, 'My handoff.');
+  const t = create(projectId, 'Build a landing page');
+  await idle();
+  expect(last(t.id)).toMatchObject({ kind: 'note', text: 'Head of Staff could not compact its session, so it hands off instead: not supported' });
+  expect(thread(t.id).handoffs[MANAGER].text).toBe('My handoff.');
+  expect(runner.stopped).toEqual([runner.turns[0].chatId]);
+});
+
+test('a session raised for one turn hands off even with auto compact', async () => {
+  contextMode = 'compact';
+  const t = await planning();
+  runner.reply(MANAGER, ark({ next: 'planner', level: 'heavy' }), ark({ ask: 'Done?' }));
+  runner.reply('planner', { text: 'one', ...FULL }, 'Planner handoff.');
+  await idle();
+  expect(runner.compacts).toEqual([]);
+  expect(thread(t.id).handoffs.planner.text).toBe('Planner handoff.');
+});
+
+test('with auto compact, a lost session is replayed with the agent\'s own replies', async () => {
+  contextMode = 'compact';
+  runner.reply(MANAGER, { text: ark({ ask: 'Which colour?' }, 'I suggest blue.'), ...FULL });
+  const t = create(projectId, 'Build a landing page');
+  await idle();
+  c.stopAll(); // Ark closes
+  c = new Conductor({ head: () => HEAD, store, catalog, runner, workspace: ws, worktrees, windows: () => windows(), contextMode: () => contextMode });
+  runner.reply(MANAGER, ark({ ask: 'Anything else?' }));
+  c.send(t.id, 'Green, please');
+  await idle();
+  const fresh = runner.turns.at(-1)!;
+  expect(fresh.chatId).not.toBe(runner.turns[0].chatId);
+  expect(fresh.text).toContain('[User] Build a landing page');
+  expect(fresh.text).toContain('[Head of Staff] I suggest blue.');
 });
 
 test('stopAll stops a pending turn and saves the thread idle', async () => {

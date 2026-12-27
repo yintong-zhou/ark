@@ -38,6 +38,8 @@ const api: ArkApi = {
     setView: (v) => ipcRenderer.invoke('settings:set-view', v),
     getHandoffThresholds: () => ipcRenderer.invoke('settings:get-handoff-thresholds'),
     setHandoffThreshold: (engine, percent) => ipcRenderer.invoke('settings:set-handoff-threshold', engine, percent),
+    getContextMode: () => ipcRenderer.invoke('settings:get-context-mode'),
+    setContextMode: (m) => ipcRenderer.invoke('settings:set-context-mode', m),
   },
   catalog: {
     list: () => ipcRenderer.invoke('catalog:list'),
