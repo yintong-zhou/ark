@@ -9,15 +9,27 @@ import { jsonLines, nodeSpawn, spawnCommand, type EngineSession, type SpawnFn } 
 const STDERR_TAIL = 500;
 const CLAUDE_WINDOW_MINUTES: Record<string, number> = { five_hour: 300, seven_day: 10080 };
 
-/** The 5-hour or weekly window of a `rate_limit_event` line; any other limit type, or a missing figure, gives nothing. */
-export function claudeRateLimit(line: Record<string, unknown>): UsageWindow | undefined {
+/**
+ * The 5-hour and weekly windows of a `rate_limit_event` line, and the one that refused the turn, if any. Newer CLIs list
+ * both under unifiedWindows; older ones put a single window's figures at the top level. Other limit types give nothing.
+ */
+export function claudeRateLimits(line: Record<string, unknown>): { windows: UsageWindow[]; refused?: UsageWindow } {
   const info = obj(line.rate_limit_info);
-  const minutes = CLAUDE_WINDOW_MINUTES[str(info?.rateLimitType) ?? ''];
-  const utilization = num(info?.utilization);
-  const resetsAt = num(info?.resetsAt);
-  const rejected = info?.status === 'rejected'; // a refused turn: the window is full even when no figure came with it
-  if (!minutes || resetsAt === undefined || (utilization === undefined && !rejected)) return undefined;
-  return { usedPct: rejected ? 100 : Math.round(utilization! * 100), resetsAt, minutes };
+  const unified = obj(info?.unifiedWindows);
+  const windows: UsageWindow[] = [];
+  let refused: UsageWindow | undefined;
+  for (const [type, minutes] of Object.entries(CLAUDE_WINDOW_MINUTES)) {
+    const own = info?.rateLimitType === type; // the top-level figures are about this window
+    const w = { ...obj(unified?.[type]), ...(own ? info : {}) };
+    const utilization = num(w.utilization);
+    const resetsAt = num(w.resetsAt);
+    const rejected = w.status === 'rejected'; // the window is full even when no figure came with it
+    if (resetsAt === undefined || (utilization === undefined && !rejected)) continue;
+    const window = { usedPct: rejected ? 100 : Math.round(utilization! * 100), resetsAt, minutes };
+    windows.push(window);
+    if (own && rejected) refused = window;
+  }
+  return { windows, refused };
 }
 
 /**
@@ -74,9 +86,9 @@ export function startClaudeSession(o: {
       checked = true;
       model = str(line.model) ?? model;
     } else if (line.type === 'rate_limit_event') {
-      const w = claudeRateLimit(line);
-      if (w) emit({ type: 'limits', engine: 'claude', windows: [w] });
-      if (w && obj(line.rate_limit_info)?.status === 'rejected') refused = w;
+      const limits = claudeRateLimits(line);
+      if (limits.windows.length) emit({ type: 'limits', engine: 'claude', windows: limits.windows });
+      if (limits.refused) refused = limits.refused;
     } else if (!checked) {
       // Output before any init means the check never ran: same as a failed check.
       if (line.type === 'assistant' || line.type === 'result' || line.type === 'control_request') isolationStop('no init event');

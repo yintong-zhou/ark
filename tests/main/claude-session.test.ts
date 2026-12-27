@@ -377,6 +377,31 @@ test('rate_limit_event becomes a limits event', async () => {
   expect(events).toEqual([{ type: 'limits', engine: 'claude', windows: [{ usedPct: 42, resetsAt: 1793900000, minutes: 300 }] }]);
 });
 
+// As claude 2.1.358 sends it: no top-level utilization, both windows under unifiedWindows.
+const unifiedWindows = { five_hour: { utilization: 0.3, resetsAt: 1798399200, status: 'allowed' }, seven_day: { utilization: 0.24, resetsAt: 1798898400, status: 'allowed' } };
+
+test('rate_limit_event with unifiedWindows reports both windows', async () => {
+  const { child, events } = start();
+  child.emitLine(init);
+  child.emitLine({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', resetsAt: 1798399200, rateLimitType: 'five_hour', unifiedWindows } });
+  await flush();
+  expect(events).toEqual([{ type: 'limits', engine: 'claude', windows: [
+    { usedPct: 30, resetsAt: 1798399200, minutes: 300 }, { usedPct: 24, resetsAt: 1798898400, minutes: 10080 },
+  ] }]);
+});
+
+test('a rejected event with unifiedWindows blames only the window it names', async () => {
+  const { child, session, events } = start();
+  session.send('hi');
+  child.emitLine(init);
+  child.emitLine({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: 1798898400, rateLimitType: 'seven_day', unifiedWindows } });
+  child.emitLine({ ...result, is_error: true, result: 'Rate limited' });
+  await flush();
+  const weekly = { usedPct: 100, resetsAt: 1798898400, minutes: 10080 };
+  expect(events[0]).toMatchObject({ type: 'limits', windows: [{ usedPct: 30, minutes: 300 }, weekly] });
+  expect(events.at(-1)).toMatchObject({ type: 'error', kind: 'limit', window: weekly });
+});
+
 test('rate_limit_event without a usable window emits nothing', async () => {
   const { child, session, events } = start();
   session.send('hi');

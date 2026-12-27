@@ -66,7 +66,7 @@ test('Thread: the manager answers the first message with a team proposal or a qu
   conductor.onUpdate((u) => {
     for (const m of u.added) console.log(`THREAD +${Math.round((Date.now() - started) / 1000)}s [${m.kind}]`, JSON.stringify(m));
   });
-  const thread = conductor.create(project.id, 'Add a one-paragraph README to this empty repository.');
+  const thread = conductor.create(project.id, 'Add a one-paragraph README to this empty repository.', [], 'ask'); // the other modes approve the team and go on
   expect(thread.status).toBe('running');
 
   // The turn runs in the background: poll the saved thread until it stops running (at most 180 s).
