@@ -47,3 +47,11 @@ behavior in `README.md`.
 - User data lives in `%APPDATA%\ark` (`agents`, `avatars`, `skills`, `threads`, `worktrees`, `backups`).
 - Codex skills are passed as a list in the instructions, not via native skill roots (codex-cli 0.132.0 lacks them).
 - UI text is English. Colors and fonts come from `brand-guidelines.md`.
+
+## Logo
+
+- The logo is an ark with three slimes (the agents). Files are copied as supplied: `resources/` (`icon.ico` for the exe, window and installer; horizontal SVGs for the README), `src/renderer/assets/brand/` (in the app only through `components/Logo.tsx`) and `landing/public/` (site, favicon, social preview).
+- Never regenerate `resources/icon.ico` from a PNG, by hand or with a tool: it holds different drawings for the small sizes, and they would be lost.
+- Never redraw, recolour, rotate, stretch or add effects to the logo. The agents' faces are separate images: don't replace one with the other.
+- Colour version on light grounds, `-negativo` / `-scura` on dark, one-colour versions on coloured grounds.
+- Full logo and symbol from 48px of height; `ark-icona-media-*` from 32 to 47px; `ark-icona-piccola-*` below 32px, with "Ark" as text beside it if needed. Clear space: a quarter of the symbol's height.

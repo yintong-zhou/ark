@@ -1,6 +1,9 @@
 <div align="center">
 
-<img src="resources/logo.png" alt="Ark logo" width="120">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="resources/ark-orizzontale-colore-negativo.svg">
+  <img src="resources/ark-orizzontale-colore.svg" alt="Ark" height="96">
+</picture>
 
 # Ark
 

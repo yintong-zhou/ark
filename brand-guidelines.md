@@ -85,7 +85,7 @@ Signal is reserved for what is **alive, done or actionable**:
 - progress: completed phase segments, usage meters;
 - positive outcomes: check icons on passed checks, verdict tags (`APPROVATA`, `SUPERATA`);
 - mentions (`@Gon`) and file links;
-- the logo mark and the active-workspace dot.
+- the active-workspace dot.
 
 Never use Signal for decoration, backgrounds of large areas, or as a second colour per role. Agents never get their own colours.
 
@@ -165,7 +165,13 @@ Thin, rounded, on a transparent track. Thumb in Border strong (`#2A2D33` dark, `
 
 ## Logo - clear space
 
-The logo mark is an open arch: two strokes meeting at the top with a crossbar, drawn as a 2px line in Signal (Signal ink in the light theme). It sits alone on a flat field in at least 90% of applications. Never scale it non-proportionally or add effects. In the app it appears once, at the top of the project rail.
+The logo is an ark seen from the bow with three slimes on board: the slimes are the agents. It keeps its own colours and never takes Signal. Use the supplied files as they are; never redraw, recolour, rotate or stretch them, and add no shadows or outlines.
+
+- **Ground**: colour version on white or near-white, `-negativo` on dark. On a coloured ground, only a one-colour version.
+- **Minimum size**: horizontal logo and full symbol from 48px of height. From 32 to 47px use `ark-icona-media-*`, below 32px `ark-icona-piccola-*`, with "Ark" as text beside it if needed.
+- **Clear space**: at least a quarter of the symbol's height.
+
+In the app it appears once, at the top of the project rail.
 
 ## Do's and Don'ts
 
