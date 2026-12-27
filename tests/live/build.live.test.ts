@@ -37,6 +37,7 @@ const runner = new AgentRunner({
   config: () => ({}),
   tempDir: tmp,
   codexHome,
+  arkCodexHome: join(tmp, 'ark-codex-home'),
   env: () => cleanEnv(process.env),
   startClaude: startClaudeSession,
   startCodex: startCodexSession,

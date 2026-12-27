@@ -69,13 +69,16 @@ editor and keep it in Git. It has a role prompt, an engine (Claude Code or Codex
 - **Chat**: pick an agent and a project folder and talk to it, on Claude Code or Codex.
 
 Each agent sees only its own skills. Ark passes Claude the project's root `CLAUDE.md`, `CLAUDE.local.md` and `.claude/CLAUDE.md` as instructions; Codex uses the project's `AGENTS.md` or `CLAUDE.md`. Your personal instructions, memory, other skills, plugins and MCP servers are left out: Claude Code's
-auto-memory is turned off, and Ark refuses to start a Codex agent while `~/.codex/AGENTS.md` (or `AGENTS.override.md`)
-exists, because Codex would load it into every session. In this step every agent is read-only, on both engines: a
+auto-memory is turned off. Codex loads `~/.codex/AGENTS.md` (or `AGENTS.override.md`) into every session and cannot be
+told not to, so when you have one Ark runs its Codex agents with a separate Codex home, `%APPDATA%\ark\codex-home`. It
+starts with only a link to your Codex login: Ark never reads or copies the login, and your `~/.codex/config.toml` does not
+apply there. On Windows the link needs Developer Mode. Without it, or with the login in the system keyring, Ark refuses to
+start Codex agents until you sign in once for Ark (`codex login` with `CODEX_HOME` set to that folder). In this step every agent is read-only, on both engines: a
 Claude agent can read the project but has no edit, write or shell tools; a Codex agent runs in a read-only sandbox.
 
 Agents never change `~/.claude` or `~/.codex`: Ark only reads skills and agents there, and copies the skills an agent
 needs into a private folder for each session. The engines themselves still keep their usual session logs
-(`~/.claude/projects` and `~/.codex/sessions`). (Only **Connect status line**, above, edits `settings.json`.)
+(`~/.claude/projects`, and `~/.codex/sessions` or `%APPDATA%\ark\codex-home\sessions`; the usage view reads both). (Only **Connect status line**, above, edits `settings.json`.)
 
 Thread sessions also receive role-appropriate communication guidance: a bundled Humanizer adaptation for general roles,
 or bundled Ponytail and i-have-adhd adaptations for technical roles when the corresponding installed skill is available

@@ -9,7 +9,7 @@ import type { ChatEvent, ChatStarted, EngineInfo, EnginesConfig, TurnResult } fr
 import type { Catalog } from './catalog';
 import type { startClaudeSession } from './engines/claude-session';
 import type { startCodexSession } from './engines/codex-session';
-import { ancestorInstructions, checkCodexPersonal, claudeArgs, claudeEnv, claudeSettingsProblem, codexSkillsSection, IsolationError, projectSkillNames } from './engines/isolation';
+import { ancestorInstructions, checkCodexPersonal, claudeArgs, claudeEnv, claudeSettingsProblem, codexSkillsSection, IsolationError, projectSkillNames, sessionCodexHome } from './engines/isolation';
 import { CLAUDE_TIER_MODEL, CODEX_TIER_EFFORT, codexTierModel, resolveRun, type CodexModel } from './engines/models';
 import { claudeImportProblem, claudeProjectRules, codexProjectRules } from './engines/project-rules';
 import type { EngineSession } from './engines/session';
@@ -24,7 +24,8 @@ export type RunnerDeps = {
   engines: () => Promise<EngineInfo[]>;
   config: () => EnginesConfig;
   tempDir: string;
-  codexHome: string;
+  codexHome: string; // the user's
+  arkCodexHome: string; // used instead when the user's holds personal instructions
   env: () => NodeJS.ProcessEnv;
   startClaude: typeof startClaudeSession;
   startCodex: typeof startCodexSession;
@@ -121,8 +122,9 @@ export class AgentRunner {
           projectCommands,
         });
       } else {
-        // Codex loads ~/.codex/AGENTS.md into every session and has no switch for it: refuse instead.
-        const personal = checkCodexPersonal(this.deps.codexHome);
+        // Codex loads the AGENTS.md of its home into every session and has no switch for it: use a home without one, or refuse.
+        const home = sessionCodexHome(this.deps.codexHome, this.deps.arkCodexHome);
+        const personal = checkCodexPersonal(home);
         if (personal.length) throw new IsolationError(personal);
         const privateRoot = join(dir, 'skills');
         const built = buildSkillFolder('codex-root', privateRoot, agent.skills, index);
@@ -134,7 +136,7 @@ export class AgentRunner {
         session = await this.deps.startCodex({
           exe,
           cwd: projectDir,
-          env: this.deps.env(),
+          env: { ...this.deps.env(), ...(home !== this.deps.codexHome && { CODEX_HOME: home }) },
           privateRoot,
           expectedFolders: built.folders,
           model,

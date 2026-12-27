@@ -80,6 +80,7 @@ function setup(o: { limited?: boolean; claude?: boolean; codex?: boolean; skills
     config: () => ({}),
     tempDir: join(root, 'tmp'),
     codexHome: join(root, 'codex-home'),
+    arkCodexHome: join(root, 'ark-codex-home'),
     env: () => ({ X: '1' }),
     startClaude: ((opts) => {
       claudeCalls.push(opts as unknown as Record<string, unknown>);
@@ -195,12 +196,26 @@ test('a failed Codex start leaves nothing behind and keeps its message', async (
   expect(readdirSync(sessionsDir())).toEqual([]);
 });
 
-test('Codex personal instructions refuse the start and leave nothing behind', async () => {
+test('Codex personal instructions move the session to the Ark home; without them the user home is kept', async () => {
   const t = setup({ claude: false });
+  await t.runner.start('tester', project);
+  expect(t.codexCalls[0].env).toEqual({ X: '1' });
   mkdirSync(t.deps.codexHome, { recursive: true });
   writeFileSync(join(t.deps.codexHome, 'AGENTS.md'), 'my rules');
+  writeFileSync(join(t.deps.codexHome, 'auth.json'), 'login');
+  await t.runner.start('tester', project);
+  expect(t.codexCalls[1].env).toEqual({ X: '1', CODEX_HOME: t.deps.arkCodexHome });
+});
+
+test('personal instructions in the Ark home refuse the start and leave nothing behind', async () => {
+  const t = setup({ claude: false });
+  for (const home of [t.deps.codexHome, t.deps.arkCodexHome]) {
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(home, 'AGENTS.md'), 'my rules');
+    writeFileSync(join(home, 'auth.json'), 'login');
+  }
   await expect(t.runner.start('tester', project)).rejects.toThrow(
-    `personal instructions not allowed: ${join(t.deps.codexHome, 'AGENTS.md')}`,
+    `personal instructions not allowed: ${join(t.deps.arkCodexHome, 'AGENTS.md')}`,
   );
   expect(t.codexCalls).toHaveLength(0);
   expect(readdirSync(sessionsDir())).toEqual([]);

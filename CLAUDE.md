@@ -34,6 +34,7 @@ behavior in `README.md`.
 - Always use a hyphen (-) in place of an em dash (U+2014), in project text and responses.
 - Ark only reads `~/.claude` and `~/.codex`. The one exception is **Connect status line** (edits `settings.json`, with a backup).
 - Agents are isolated: each sees only its own skills; the user's memory, plugins and MCP servers are left out. Don't weaken `engines/isolation.ts`.
+- Codex cannot skip the `AGENTS.md` of its home: when the user has one, agents run with `CODEX_HOME` = `%APPDATA%\ark\codex-home` (`sessionCodexHome`), whose `auth.json` is a link to the user's login. Never copy the login (Codex rotates the token) and never read it.
 - Agents are read-only by default. Only a thread's builders build, during the build phase, inside a Git worktree `ark/<title>-<id>`; risky actions need an approval card, except in a thread set to **Full access** (`src/shared/permissions.ts`), which is the default for new threads and chats (the user can lower it; legacy threads stay **Ask**). Keep that the only bypass. A build skips a review only after the user allowed it on a card.
 - Ark ships agent and team templates for many kinds of work, not only coding (`services/teams.ts`: IT Services in `it-services.ts`, the other teams as data in `team-templates.ts` built by `team-profile.ts`). They are copied into the user's catalog and never run from the app. Agent ids are global across teams, so each template team prefixes its ids. The Head of Staff (`src/main/services/head-of-staff.ts`) is built in and is not a catalog file; the user's agents do the planning, building and reviewing.
 - Ark's own Git runs without project hooks. Keep that.
@@ -42,7 +43,7 @@ behavior in `README.md`.
   relative path, and main checks every path (`services/files/guard.ts`). Deletes go to the Recycle Bin.
 - The terminal is the user's own shell, not an agent: it gets the user's env minus `ELECTRON_*` (not `cleanEnv`) and is
   not isolated. All PTYs die on reload and quit. node-pty stays out of the asar (`electron-builder.yml`); never rebuild it.
-- User data lives in `%APPDATA%\ark` (`agents`, `avatars`, `skills`, `threads`, `worktrees`, `backups`, plus `agent-teams.json`).
+- User data lives in `%APPDATA%\ark` (`agents`, `avatars`, `skills`, `threads`, `worktrees`, `backups`, `codex-home`, plus `agent-teams.json`).
 - Codex skills are passed as a list in the instructions, not via native skill roots (codex-cli 0.132.0 lacks them).
 - UI text is English. Colors and fonts come from `brand-guidelines.md`.
 

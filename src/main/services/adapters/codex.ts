@@ -99,9 +99,9 @@ function readFirstLine(file: string, size: number): string {
 
 type Tracked = { offset: number; context: string[] }; // context = [session_meta, last turn_context]
 
-/** Reads Codex rollout files (~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl), read-only. */
+/** Reads Codex rollout files (<Codex home>/sessions/YYYY/MM/DD/rollout-*.jsonl), read-only. A folder may not exist yet. */
 export function createCodexAdapter(opts: {
-  sessionsDir: string;
+  sessionsDirs: string[];
   codexPath?: string;
   pollMs?: number;
   now?: () => number;
@@ -115,9 +115,9 @@ export function createCodexAdapter(opts: {
   /** rollout files in the date dirs of the last SCAN_DAYS days, with their stats. */
   const listFiles = () => {
     const out: { file: string; size: number; mtime: number }[] = [];
-    for (let i = 0; i < SCAN_DAYS; i++) {
+    for (const root of opts.sessionsDirs) for (let i = 0; i < SCAN_DAYS; i++) {
       const d = new Date(now() - i * 86400e3);
-      const dir = join(opts.sessionsDir, String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0'));
+      const dir = join(root, String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0'));
       if (!existsSync(dir)) continue;
       for (const name of readdirSync(dir)) {
         if (!name.startsWith('rollout-') || !name.endsWith('.jsonl')) continue;
@@ -179,7 +179,6 @@ export function createCodexAdapter(opts: {
       return p ? readCodexRateLimits(p) : [];
     },
     async start(emit) {
-      if (!existsSync(opts.sessionsDir)) return;
       for (const { file, size, mtime } of listFiles()) ingest(file, size, mtime, emit);
       timer = setInterval(() => {
         try {

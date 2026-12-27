@@ -112,11 +112,13 @@ if (!isPrimary) app.quit();
 app.whenReady().then(() => {
   if (!isPrimary) return;
   const userData = app.getPath('userData');
+  const codexHome = process.env.CODEX_HOME ?? join(homedir(), '.codex');
+  const arkCodexHome = join(userData, 'codex-home'); // for agents, when the user's home holds personal instructions
   const history = new HistoryStore(join(userData, 'history.jsonl'));
   const usage = new UsageService(
     [
       createClaudeAdapter({ dropDir: join(userData, 'claude', 'sessions') }),
-      createCodexAdapter({ sessionsDir: join(process.env.CODEX_HOME ?? join(homedir(), '.codex'), 'sessions') }),
+      createCodexAdapter({ sessionsDirs: [join(codexHome, 'sessions'), join(arkCodexHome, 'sessions')] }),
       createOpencodeAdapter(),
     ],
     history,
@@ -127,7 +129,6 @@ app.whenReady().then(() => {
   void claudeAuth().then((a) => {
     if (a?.configDir) claudeConfigDir = a.configDir;
   });
-  const codexHome = process.env.CODEX_HOME ?? join(homedir(), '.codex');
   const skillRoots = { claudeConfigDir, home: homedir(), codexHome, ark: join(userData, 'skills') };
   const skills = () => indexSkills(skillRoots);
   // A crash can leave session folders behind; no chat has started yet, so none of them is live.
@@ -144,6 +145,7 @@ app.whenReady().then(() => {
     config: () => readEngines(userData),
     tempDir: app.getPath('temp'),
     codexHome,
+    arkCodexHome,
     env: () => cleanEnv(process.env),
     startClaude: startClaudeSession,
     startCodex: startCodexSession,
