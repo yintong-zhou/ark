@@ -70,6 +70,8 @@ export type ChatStarted = { chatId: string; engine: EngineId; model: string; rer
 
 export type ViewMode = 'compact' | 'detailed';
 export type ThemeMode = 'system' | 'light' | 'dark';
+/** What a long thread session does at its threshold: write a handoff and restart fresh, or compact itself and go on. */
+export type ContextMode = 'handoff' | 'compact';
 
 export type HistoryDay = {
   day: string;
@@ -96,7 +98,7 @@ export interface ArkApi {
     connect(): Promise<StatuslineStatus>;
     disconnect(): Promise<StatuslineStatus>;
   };
-  settings: { getTheme(): Promise<ThemeMode>; setTheme(t: ThemeMode): Promise<void>; titleBar(light: boolean): Promise<void>; getView(): Promise<ViewMode>; setView(v: ViewMode): Promise<void>; getHandoffThresholds(): Promise<Record<EngineId, number>>; setHandoffThreshold(engine: EngineId, percent: number): Promise<void> };
+  settings: { getTheme(): Promise<ThemeMode>; setTheme(t: ThemeMode): Promise<void>; titleBar(light: boolean): Promise<void>; getView(): Promise<ViewMode>; setView(v: ViewMode): Promise<void>; getHandoffThresholds(): Promise<Record<EngineId, number>>; setHandoffThreshold(engine: EngineId, percent: number): Promise<void>; getContextMode(): Promise<ContextMode>; setContextMode(m: ContextMode): Promise<void> };
   catalog: {
     list(): Promise<CatalogList>;
     teams(): Promise<TeamInfo[]>;

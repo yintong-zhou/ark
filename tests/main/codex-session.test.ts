@@ -526,3 +526,44 @@ test('a turn the usage limit refused is a limit error with the fullest window', 
   await flush();
   expect(events.at(-1)).toEqual({ type: 'error', kind: 'limit', engine: 'codex', detail: 'Usage limit reached', window: { usedPct: 100, resetsAt: future, minutes: 300 } });
 });
+
+test('compact asks Codex to compact the thread and ends with its turn', async () => {
+  const h = handlers();
+  h['thread/compact/start'] = () => ({});
+  const fake = fakeAppServer(h);
+  const session = await startCodexSession(opts(fake.spawn));
+  const events: ChatEvent[] = [];
+  session.onEvent((e) => events.push(e));
+  session.compact();
+  expect(session.busy).toBe(true);
+  await flush();
+  expect(fake.requests.find((r) => r.method === 'thread/compact/start')?.params).toEqual({ threadId: 't1' });
+  fake.notify('item/completed', { item: { type: 'contextCompaction', id: 'x' } });
+  fake.notify('turn/completed', { turn: { status: 'completed' } });
+  await flush();
+  expect(events).toEqual([expect.objectContaining({ type: 'turn' })]);
+  expect(session.busy).toBe(false);
+
+  events.length = 0;
+  session.compact();
+  await flush();
+  fake.notify('turn/completed', { turn: { status: 'completed' } }); // no compaction item
+  await flush();
+  expect(events).toEqual([{ type: 'error', kind: 'engine', detail: 'Codex did not compact the session' }]);
+});
+
+test('compact on a Codex without the method is an error, and the session stays usable', async () => {
+  const fake = fakeAppServer(handlers());
+  const session = await startCodexSession(opts(fake.spawn));
+  const events: ChatEvent[] = [];
+  session.onEvent((e) => events.push(e));
+  session.compact();
+  await flush();
+  expect(events).toEqual([{ type: 'error', kind: 'engine', detail: 'no handler for thread/compact/start' }]);
+  events.length = 0;
+  session.send('hi');
+  await flush();
+  fake.notify('turn/completed', { turn: { status: 'completed' } });
+  await flush();
+  expect(events).toEqual([expect.objectContaining({ type: 'turn' })]);
+});

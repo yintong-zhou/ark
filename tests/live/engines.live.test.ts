@@ -1,5 +1,5 @@
 // Live isolation gate (spec 6.3): starts the REAL Claude Code and Codex CLIs through Ark's session code.
-// Run only with `npm run test:live`; each test makes one cheap light-tier call.
+// Run only with `npm run test:live`; light tier only; the two isolation tests make four short calls each (one is a compaction), the others one.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -52,8 +52,8 @@ const tee =
     return child;
   };
 
-/** Sends `text` and resolves with every event up to the first turn or error; rejects after 120 s so callers' finally blocks run. */
-function ask(s: EngineSession, text: string): Promise<ChatEvent[]> {
+/** Sends `text` (null: compacts) and resolves with every event up to the first turn or error; rejects after 120 s so callers' finally blocks run. */
+function ask(s: EngineSession, text: string | null): Promise<ChatEvent[]> {
   return new Promise((done, fail) => {
     const events: ChatEvent[] = [];
     const timer = setTimeout(() => fail(new Error('timed out waiting for the turn')), 120000);
@@ -64,8 +64,16 @@ function ask(s: EngineSession, text: string): Promise<ChatEvent[]> {
         done(events);
       }
     });
-    s.send(text);
+    if (text === null) s.compact();
+    else s.send(text);
   });
+}
+
+/** The session compacts itself and still remembers the conversation. */
+async function compacts(s: EngineSession): Promise<void> {
+  await ask(s, 'Remember the code word PELICAN. Reply with OK.');
+  expect((await ask(s, null)).at(-1)).toMatchObject({ type: 'turn' });
+  expect((await ask(s, 'What is the code word?')).some((e) => e.type === 'message' && e.text.includes('PELICAN'))).toBe(true);
 }
 
 test('Claude Code: only the agent\'s skills, project rules kept', async () => {
@@ -108,10 +116,11 @@ test('Claude Code: only the agent\'s skills, project rules kept', async () => {
     expect(events.some((e) => e.type === 'message' && e.text.includes(MARKER))).toBe(true);
     const turn = events.find((e) => e.type === 'turn');
     expect(turn && turn.type === 'turn' && turn.tokens.output).toBeGreaterThan(0);
+    await compacts(session);
   } finally {
     session.stop();
   }
-});
+}, 600_000);
 
 // Codex loads no skill itself (0.132.0 has no extra roots): the agent's own skills reach it through its instructions.
 test('Codex: only the agent\'s skills', async () => {
@@ -157,13 +166,14 @@ test('Codex: only the agent\'s skills', async () => {
     expect(events.some((e) => e.type === 'message' && e.text.includes('ALPHA'))).toBe(true); // yet the agent read its skill
     const turn = events.find((e) => e.type === 'turn');
     expect(turn && turn.type === 'turn' && turn.tokens.output).toBeGreaterThan(0);
+    await compacts(session);
   } catch (e) {
     logSkills(); // on a violation, show what the isolated app-server reported
     throw e;
   } finally {
     session?.stop();
   }
-});
+}, 600_000);
 
 // Claude reports its 5-hour and weekly windows in stream-json rate_limit_event lines: the parser must turn real ones into windows.
 test('a Claude turn reports its usage window', async () => {

@@ -45,6 +45,10 @@ class FakeSession implements EngineSession {
   send(t: string) {
     this.sent.push(t);
   }
+  compacted = 0;
+  compact() {
+    this.compacted++;
+  }
   stop() {
     this.stopped = true;
   }
@@ -76,6 +80,7 @@ function setup(o: { limited?: boolean; claude?: boolean; codex?: boolean; skills
     config: () => ({}),
     tempDir: join(root, 'tmp'),
     codexHome: join(root, 'codex-home'),
+    arkCodexHome: join(root, 'ark-codex-home'),
     env: () => ({ X: '1' }),
     startClaude: ((opts) => {
       claudeCalls.push(opts as unknown as Record<string, unknown>);
@@ -191,12 +196,26 @@ test('a failed Codex start leaves nothing behind and keeps its message', async (
   expect(readdirSync(sessionsDir())).toEqual([]);
 });
 
-test('Codex personal instructions refuse the start and leave nothing behind', async () => {
+test('Codex personal instructions move the session to the Ark home; without them the user home is kept', async () => {
   const t = setup({ claude: false });
+  await t.runner.start('tester', project);
+  expect(t.codexCalls[0].env).toEqual({ X: '1' });
   mkdirSync(t.deps.codexHome, { recursive: true });
   writeFileSync(join(t.deps.codexHome, 'AGENTS.md'), 'my rules');
+  writeFileSync(join(t.deps.codexHome, 'auth.json'), 'login');
+  await t.runner.start('tester', project);
+  expect(t.codexCalls[1].env).toEqual({ X: '1', CODEX_HOME: t.deps.arkCodexHome });
+});
+
+test('personal instructions in the Ark home refuse the start and leave nothing behind', async () => {
+  const t = setup({ claude: false });
+  for (const home of [t.deps.codexHome, t.deps.arkCodexHome]) {
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(home, 'AGENTS.md'), 'my rules');
+    writeFileSync(join(home, 'auth.json'), 'login');
+  }
   await expect(t.runner.start('tester', project)).rejects.toThrow(
-    `personal instructions not allowed: ${join(t.deps.codexHome, 'AGENTS.md')}`,
+    `personal instructions not allowed: ${join(t.deps.arkCodexHome, 'AGENTS.md')}`,
   );
   expect(t.codexCalls).toHaveLength(0);
   expect(readdirSync(sessionsDir())).toEqual([]);
@@ -495,4 +514,18 @@ test.each(['claude', 'codex'] as const)('reports unavailable technical styles an
   const privateRoot = engine === 'claude' ? join(sessionsDir(), started.chatId, 'plugin', 'skills') : join(sessionsDir(), started.chatId, 'skills');
   expect(readdirSync(privateRoot)).toEqual(['alpha']);
   if (engine === 'claude') expect((t.claudeCalls[0].args as string[]).join(' ')).not.toContain('SECRET_SENTINEL');
+});
+
+test('compact waits for the engine and keeps the session', async () => {
+  const t = setup();
+  const { chatId } = await t.runner.startAgent(agent(), project);
+  const ok = t.runner.compact(chatId);
+  t.session.emit(turn);
+  await expect(ok).resolves.toBeUndefined();
+  const failed = t.runner.compact(chatId);
+  t.session.emit({ type: 'error', kind: 'engine', detail: 'nothing to compact' });
+  await expect(failed).rejects.toThrow('nothing to compact');
+  expect(t.session.compacted).toBe(2);
+  expect(t.session.stopped).toBe(false);
+  await expect(t.runner.compact('nope')).rejects.toThrow('Unknown chat');
 });

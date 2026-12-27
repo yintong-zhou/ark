@@ -69,13 +69,16 @@ editor and keep it in Git. It has a role prompt, an engine (Claude Code or Codex
 - **Chat**: pick an agent and a project folder and talk to it, on Claude Code or Codex.
 
 Each agent sees only its own skills. Ark passes Claude the project's root `CLAUDE.md`, `CLAUDE.local.md` and `.claude/CLAUDE.md` as instructions; Codex uses the project's `AGENTS.md` or `CLAUDE.md`. Your personal instructions, memory, other skills, plugins and MCP servers are left out: Claude Code's
-auto-memory is turned off, and Ark refuses to start a Codex agent while `~/.codex/AGENTS.md` (or `AGENTS.override.md`)
-exists, because Codex would load it into every session. In this step every agent is read-only, on both engines: a
+auto-memory is turned off. Codex loads `~/.codex/AGENTS.md` (or `AGENTS.override.md`) into every session and cannot be
+told not to, so when you have one Ark runs its Codex agents with a separate Codex home, `%APPDATA%\ark\codex-home`. It
+starts with only a link to your Codex login: Ark never reads or copies the login, and your `~/.codex/config.toml` does not
+apply there. On Windows the link needs Developer Mode. Without it, or with the login in the system keyring, Ark refuses to
+start Codex agents until you sign in once for Ark (`codex login` with `CODEX_HOME` set to that folder). In this step every agent is read-only, on both engines: a
 Claude agent can read the project but has no edit, write or shell tools; a Codex agent runs in a read-only sandbox.
 
 Agents never change `~/.claude` or `~/.codex`: Ark only reads skills and agents there, and copies the skills an agent
 needs into a private folder for each session. The engines themselves still keep their usual session logs
-(`~/.claude/projects` and `~/.codex/sessions`). (Only **Connect status line**, above, edits `settings.json`.)
+(`~/.claude/projects`, and `~/.codex/sessions` or `%APPDATA%\ark\codex-home\sessions`; the usage view reads both). (Only **Connect status line**, above, edits `settings.json`.)
 
 Thread sessions also receive role-appropriate communication guidance: a bundled Humanizer adaptation for general roles,
 or bundled Ponytail and i-have-adhd adaptations for technical roles when the corresponding installed skill is available
@@ -203,9 +206,17 @@ worktrees and original folder. Running threads are paused. Add the same folder a
   is told to run `npm ci` / `npm --prefix web ci`, or to create a git-ignored `.venv` that Ark then uses for the Python checks.
   Installing is one approval card per thread outside Full access; Ark never installs anything by itself.
 
-If Ark is closed during a turn, the thread notes it and continues when you send a message. A long agent session is
-handed off to a fresh one at 40% of its context by default (change it per engine under **Settings > General**; the theme and usage view live
-there too, the status line under **Settings > Integrations**), so a thread can run for a long time.
+If Ark is closed during a turn, the thread notes it and continues when you send a message.
+
+A planning session that ends a turn at 40% of its context or more does one of two things, so a thread can run for a long
+time. Choose which, and the percentage per engine, under **Settings > General > Long sessions**:
+
+- **Handoff** (default): the agent writes notes for itself and restarts in a fresh session.
+- **Auto compact**: Claude Code or Codex summarizes the conversation and the same session goes on. If the engine cannot
+  compact, the thread says why and the agent hands off instead. If the session is lost (Ark restarts, you pause the agent
+  during its turn), the new one reads the thread again from the last handoff, or from the start.
+
+The theme and usage view live under **Settings > General** too, the status line under **Settings > Integrations**.
 
 `npm run test:live` also starts a real thread on the light tier and checks that the Head of Staff answers with a team
 proposal or a question, runs the approval round trip (deny and allow) with a Claude build agent, and checks that a

@@ -132,6 +132,7 @@ export async function startCodexSession(o: {
   let last: Record<string, unknown> | undefined;
   let windows: UsageWindow[] = []; // the account's latest windows, to say which one refused a turn
   let contextWindow: number | undefined;
+  let compaction: 'running' | 'done' | undefined; // set by compact(); done once Codex reports the compaction item
   const pending = new Map<string, (result: unknown) => void>(); // approval id -> reply
 
   client.onExit((code, stderrTail) => {
@@ -162,6 +163,7 @@ export async function startCodexSession(o: {
       if (action !== undefined) emit({ type: 'activity', action });
     } else if (method === 'item/completed') {
       const item = obj(p?.item);
+      if (item?.type === 'contextCompaction' && compaction) compaction = 'done';
       const text = item?.type === 'agentMessage' ? str(item.text) : undefined;
       if (text) emit({ type: 'message', text });
     } else if (method === 'account/rateLimits/updated') {
@@ -173,6 +175,8 @@ export async function startCodexSession(o: {
     } else if (method === 'turn/completed') {
       busy = false;
       pending.clear();
+      const notCompacted = compaction === 'running';
+      compaction = undefined;
       const status = str(obj(p?.turn)?.status);
       if (status !== 'completed') {
         const error = obj(obj(p?.turn)?.error);
@@ -182,6 +186,7 @@ export async function startCodexSession(o: {
         }
         return emit({ type: 'error', kind: 'engine', detail: why ? `turn ${status ?? 'unknown'}: ${why}` : `turn ${status ?? 'unknown'}` });
       }
+      if (notCompacted) return emit({ type: 'error', kind: 'engine', detail: 'Codex did not compact the session' });
       emit({
         type: 'turn',
         model: o.model,
@@ -191,33 +196,43 @@ export async function startCodexSession(o: {
     }
   });
 
+  /** Starts a turn with one request; the turn ends on turn/completed. */
+  const begin = (method: string, params: Record<string, unknown>) => {
+    if (ended) throw new Error('session ended');
+    if (busy) throw new Error('busy');
+    busy = true;
+    // Skills and MCP servers can change under a running app-server: re-check before every turn.
+    void (async () => {
+      const now = await inventory(client, o.cwd);
+      const violations = [...checkCodexSkills(now.skills), ...checkCodexMcp(now.mcp)];
+      if (ended) return;
+      if (violations.length) {
+        ended = true;
+        busy = false;
+        client.close();
+        return emit({ type: 'error', kind: 'isolation', detail: violations.join('; ') });
+      }
+      await client.request(method, { threadId, ...params });
+    })().catch((e: Error) => {
+      if (ended) return;
+      busy = false;
+      compaction = undefined;
+      if (isLimitText(e.message)) return emit({ type: 'error', kind: 'limit', engine: 'codex', detail: e.message, window: fullestWindow(windows) });
+      emit({ type: 'error', kind: 'engine', detail: e.message });
+    });
+  };
+
   return {
     get busy() {
       return busy;
     },
     send(text, images = []) {
-      if (ended) throw new Error('session ended');
-      if (busy) throw new Error('busy');
-      busy = true;
-      // Skills and MCP servers can change under a running app-server: re-check before every turn.
-      void (async () => {
-        const now = await inventory(client, o.cwd);
-        const violations = [...checkCodexSkills(now.skills), ...checkCodexMcp(now.mcp)];
-        if (ended) return;
-        if (violations.length) {
-          ended = true;
-          busy = false;
-          client.close();
-          return emit({ type: 'error', kind: 'isolation', detail: violations.join('; ') });
-        }
-        const pictures = images.map((i) => ({ type: 'image', url: `data:${i.mime};base64,${i.data}` }));
-        await client.request('turn/start', { threadId, effort: o.effort, input: [{ type: 'text', text, text_elements: [] }, ...pictures] });
-      })().catch((e: Error) => {
-        if (ended) return;
-        busy = false;
-        if (isLimitText(e.message)) return emit({ type: 'error', kind: 'limit', engine: 'codex', detail: e.message, window: fullestWindow(windows) });
-        emit({ type: 'error', kind: 'engine', detail: e.message });
-      });
+      const pictures = images.map((i) => ({ type: 'image', url: `data:${i.mime};base64,${i.data}` }));
+      begin('turn/start', { effort: o.effort, input: [{ type: 'text', text, text_elements: [] }, ...pictures] });
+    },
+    compact() {
+      begin('thread/compact/start', {});
+      compaction = 'running';
     },
     stop() {
       if (ended) return;

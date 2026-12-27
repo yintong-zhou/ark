@@ -377,6 +377,31 @@ test('rate_limit_event becomes a limits event', async () => {
   expect(events).toEqual([{ type: 'limits', engine: 'claude', windows: [{ usedPct: 42, resetsAt: 1793900000, minutes: 300 }] }]);
 });
 
+// As claude 2.1.358 sends it: no top-level utilization, both windows under unifiedWindows.
+const unifiedWindows = { five_hour: { utilization: 0.3, resetsAt: 1798399200, status: 'allowed' }, seven_day: { utilization: 0.24, resetsAt: 1798898400, status: 'allowed' } };
+
+test('rate_limit_event with unifiedWindows reports both windows', async () => {
+  const { child, events } = start();
+  child.emitLine(init);
+  child.emitLine({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', resetsAt: 1798399200, rateLimitType: 'five_hour', unifiedWindows } });
+  await flush();
+  expect(events).toEqual([{ type: 'limits', engine: 'claude', windows: [
+    { usedPct: 30, resetsAt: 1798399200, minutes: 300 }, { usedPct: 24, resetsAt: 1798898400, minutes: 10080 },
+  ] }]);
+});
+
+test('a rejected event with unifiedWindows blames only the window it names', async () => {
+  const { child, session, events } = start();
+  session.send('hi');
+  child.emitLine(init);
+  child.emitLine({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: 1798898400, rateLimitType: 'seven_day', unifiedWindows } });
+  child.emitLine({ ...result, is_error: true, result: 'Rate limited' });
+  await flush();
+  const weekly = { usedPct: 100, resetsAt: 1798898400, minutes: 10080 };
+  expect(events[0]).toMatchObject({ type: 'limits', windows: [{ usedPct: 30, minutes: 300 }, weekly] });
+  expect(events.at(-1)).toMatchObject({ type: 'error', kind: 'limit', window: weekly });
+});
+
 test('rate_limit_event without a usable window emits nothing', async () => {
   const { child, session, events } = start();
   session.send('hi');
@@ -420,4 +445,31 @@ test('another is_error result is an engine error with its text', async () => {
   child.emitLine({ ...result, is_error: true, result: 'API Error: 500' });
   await flush();
   expect(events).toEqual([{ type: 'error', kind: 'engine', detail: 'API Error: 500' }]);
+});
+
+test('compact succeeds only when Claude reports the compact boundary', async () => {
+  const { child, session, events } = start();
+  session.compact();
+  expect(session.busy).toBe(true);
+  expect(JSON.parse(child.written()[0]).message.content).toEqual([{ type: 'text', text: '/compact' }]);
+  child.emitLine(init);
+  child.emitLine({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'manual', pre_tokens: 90000 } });
+  child.emitLine(result);
+  await flush();
+  expect(events).toEqual([expect.objectContaining({ type: 'turn' })]);
+  expect(session.busy).toBe(false);
+
+  // What claude 2.1.358 answers when it compacts nothing: a success, with the reason as its result.
+  events.length = 0;
+  session.compact();
+  child.emitLine({ type: 'result', subtype: 'success', is_error: false, result: 'Error: No messages to compact', usage: {}, modelUsage: {} });
+  await flush();
+  expect(events).toEqual([{ type: 'error', kind: 'engine', detail: 'Error: No messages to compact' }]);
+
+  // The next normal turn is not held to the boundary.
+  events.length = 0;
+  session.send('hi');
+  child.emitLine(result);
+  await flush();
+  expect(events).toEqual([expect.objectContaining({ type: 'turn' })]);
 });

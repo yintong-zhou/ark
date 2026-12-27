@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { EngineId } from '@shared/agent-file';
-import type { ThemeMode, ViewMode } from '@shared/types';
+import type { ContextMode, ThemeMode, ViewMode } from '@shared/types';
 import { checkHeadSettings, headWith } from './head-of-staff';
 
 const file = (userData: string) => join(userData, 'settings.json');
@@ -36,6 +36,12 @@ export function readHandoffThresholds(userData: string): Record<EngineId, number
 export function writeHandoffThreshold(userData: string, engine: EngineId, percent: number): void {
   if ((engine !== 'claude' && engine !== 'codex') || !Number.isInteger(percent) || percent < 1 || percent > 100) throw new Error('invalid handoff threshold');
   write(userData, { ...read(userData), handoffThresholds: { ...readHandoffThresholds(userData), [engine]: percent } });
+}
+export function readContextMode(userData: string): ContextMode {
+  return read(userData).contextMode === 'compact' ? 'compact' : 'handoff';
+}
+export function writeContextMode(userData: string, m: ContextMode): void {
+  write(userData, { ...read(userData), contextMode: m });
 }
 export function readTheme(userData: string): ThemeMode {
   const t = read(userData).theme;

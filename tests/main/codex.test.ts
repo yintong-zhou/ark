@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
@@ -59,7 +59,7 @@ test('adapter emits on append', async () => {
   const file = join(day, 'rollout-x.jsonl');
   writeFileSync(file, lines.slice(0, 2).join('\n') + '\n');
 
-  const adapter = createCodexAdapter({ sessionsDir: root, pollMs: 50 });
+  const adapter = createCodexAdapter({ sessionsDirs: [join(root, 'not-there'), root], pollMs: 50 });
   const emit = vi.fn();
   await adapter.start(emit);
   appendFileSync(file, lines[2] + '\n');
@@ -67,4 +67,21 @@ test('adapter emits on append', async () => {
   adapter.stop();
 
   expect(emit.mock.calls.some(([u]) => u.session?.contextPct === 39)).toBe(true);
+});
+
+test('a sessions folder created after the start is picked up', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'ark-codex-late-'));
+  const adapter = createCodexAdapter({ sessionsDirs: [join(root, 'sessions')], pollMs: 20 });
+  const emit = vi.fn();
+  try {
+    await adapter.start(emit);
+    const d = new Date();
+    const day = join(root, 'sessions', String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0'));
+    mkdirSync(day, { recursive: true });
+    writeFileSync(join(day, 'rollout-x.jsonl'), lines.join('\n') + '\n');
+    await vi.waitFor(() => expect(emit.mock.calls.some(([u]) => u.session?.contextPct === 39)).toBe(true));
+  } finally {
+    adapter.stop();
+    rmSync(root, { recursive: true, force: true });
+  }
 });

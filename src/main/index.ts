@@ -19,7 +19,7 @@ import { cleanEnv } from './services/engines/isolation';
 import { readHead } from './services/settings';
 import { HistoryStore } from './services/history';
 import { indexSkills, personalSkills } from './services/skills';
-import { readHandoffThresholds } from './services/settings';
+import { readContextMode, readHandoffThresholds } from './services/settings';
 import type { StatuslinePaths } from './services/statusline';
 import { Conductor } from './services/threads/conductor';
 import { threadGit } from './services/git/repo';
@@ -112,11 +112,13 @@ if (!isPrimary) app.quit();
 app.whenReady().then(() => {
   if (!isPrimary) return;
   const userData = app.getPath('userData');
+  const codexHome = process.env.CODEX_HOME ?? join(homedir(), '.codex');
+  const arkCodexHome = join(userData, 'codex-home'); // for agents, when the user's home holds personal instructions
   const history = new HistoryStore(join(userData, 'history.jsonl'));
   const usage = new UsageService(
     [
       createClaudeAdapter({ dropDir: join(userData, 'claude', 'sessions') }),
-      createCodexAdapter({ sessionsDir: join(process.env.CODEX_HOME ?? join(homedir(), '.codex'), 'sessions') }),
+      createCodexAdapter({ sessionsDirs: [join(codexHome, 'sessions'), join(arkCodexHome, 'sessions')] }),
       createOpencodeAdapter(),
     ],
     history,
@@ -127,7 +129,6 @@ app.whenReady().then(() => {
   void claudeAuth().then((a) => {
     if (a?.configDir) claudeConfigDir = a.configDir;
   });
-  const codexHome = process.env.CODEX_HOME ?? join(homedir(), '.codex');
   const skillRoots = { claudeConfigDir, home: homedir(), codexHome, ark: join(userData, 'skills') };
   const skills = () => indexSkills(skillRoots);
   // A crash can leave session folders behind; no chat has started yet, so none of them is live.
@@ -144,6 +145,7 @@ app.whenReady().then(() => {
     config: () => readEngines(userData),
     tempDir: app.getPath('temp'),
     codexHome,
+    arkCodexHome,
     env: () => cleanEnv(process.env),
     startClaude: startClaudeSession,
     startCodex: startCodexSession,
@@ -160,7 +162,7 @@ app.whenReady().then(() => {
     const p = store.projects().find((x) => x.id === t.projectId);
     return p && t.build && !t.build.removed ? threadGitLines(await threadGit(p.dir, t.build.worktree, t.build.branch)) : undefined;
   };
-  const conductor = new Conductor({ store, catalog, head: () => readHead(userData), runner, workspace, handoffThreshold: (engine) => readHandoffThresholds(userData)[engine], worktrees: join(userData, 'worktrees'), windows: (e) => usage.get().agents.find((a) => a.id === e), gitState });
+  const conductor = new Conductor({ store, catalog, head: () => readHead(userData), runner, workspace, handoffThreshold: (engine) => readHandoffThresholds(userData)[engine], contextMode: () => readContextMode(userData), worktrees: join(userData, 'worktrees'), windows: (e) => usage.get().agents.find((a) => a.id === e), gitState });
   const win = createWindow(userData);
   conductor.onUpdate((u) => {
     if (!win.isDestroyed()) win.webContents.send('threads:update', u);

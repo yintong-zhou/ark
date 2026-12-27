@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, symlinkSync, unlinkSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { splitFrontmatter, type Permissions } from '@shared/agent-file';
 import type { PermissionMode } from '@shared/permissions';
@@ -166,6 +166,32 @@ export function checkCodexPersonal(codexHome: string): string[] {
     .map((f) => join(codexHome, f))
     .filter((p) => existsSync(p))
     .map((p) => `personal instructions not allowed: ${p}`);
+}
+
+/**
+ * The Codex home an agent session runs with. Codex has no switch for the personal instructions in its home, so when the
+ * user has some the session gets Ark's own home, which holds only a link to the login. A link, never a copy: Codex rotates
+ * the token and writes it through the link, while a second copy would go stale. Ark never opens the login file. A real
+ * auth.json already there is a separate sign-in made for Ark, and is kept.
+ */
+export function sessionCodexHome(userHome: string, arkHome: string): string {
+  if (!checkCodexPersonal(userHome).length) return userHome;
+  const login = join(resolve(userHome), 'auth.json');
+  const link = join(arkHome, 'auth.json');
+  const fail = (why: string) =>
+    new Error(`Codex would load your personal instructions from ${userHome}, and Ark could not give it a separate home: ${why} You can also sign in once just for Ark: run "codex login" with CODEX_HOME set to ${arkHome}.`);
+  mkdirSync(arkHome, { recursive: true });
+  const found = lstatSync(link, { throwIfNoEntry: false });
+  if (found && !found.isSymbolicLink()) return arkHome;
+  if (!existsSync(login)) throw fail(`there is no ${login} to link to (signed out, or the login is in the system keyring).`);
+  if (found && readlinkSync(link) === login) return arkHome;
+  try {
+    if (found) unlinkSync(link); // the Codex home moved
+    symlinkSync(login, link, 'file');
+  } catch (e) {
+    throw fail(`linking your login failed (${(e as NodeJS.ErrnoException).code ?? (e as Error).message}). On Windows, links need Developer Mode.`);
+  }
+  return arkHome;
 }
 
 /** Codex app-server with the base switches and the given skills and MCP servers disabled. */

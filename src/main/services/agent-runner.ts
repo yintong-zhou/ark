@@ -9,7 +9,7 @@ import type { ChatEvent, ChatStarted, EngineInfo, EnginesConfig, TurnResult } fr
 import type { Catalog } from './catalog';
 import type { startClaudeSession } from './engines/claude-session';
 import type { startCodexSession } from './engines/codex-session';
-import { ancestorInstructions, checkCodexPersonal, claudeArgs, claudeEnv, claudeSettingsProblem, codexSkillsSection, IsolationError, projectSkillNames } from './engines/isolation';
+import { ancestorInstructions, checkCodexPersonal, claudeArgs, claudeEnv, claudeSettingsProblem, codexSkillsSection, IsolationError, projectSkillNames, sessionCodexHome } from './engines/isolation';
 import { CLAUDE_TIER_MODEL, CODEX_TIER_EFFORT, codexTierModel, resolveRun, type CodexModel } from './engines/models';
 import { claudeImportProblem, claudeProjectRules, codexProjectRules } from './engines/project-rules';
 import type { EngineSession } from './engines/session';
@@ -24,7 +24,8 @@ export type RunnerDeps = {
   engines: () => Promise<EngineInfo[]>;
   config: () => EnginesConfig;
   tempDir: string;
-  codexHome: string;
+  codexHome: string; // the user's
+  arkCodexHome: string; // used instead when the user's holds personal instructions
   env: () => NodeJS.ProcessEnv;
   startClaude: typeof startClaudeSession;
   startCodex: typeof startCodexSession;
@@ -121,8 +122,9 @@ export class AgentRunner {
           projectCommands,
         });
       } else {
-        // Codex loads ~/.codex/AGENTS.md into every session and has no switch for it: refuse instead.
-        const personal = checkCodexPersonal(this.deps.codexHome);
+        // Codex loads the AGENTS.md of its home into every session and has no switch for it: use a home without one, or refuse.
+        const home = sessionCodexHome(this.deps.codexHome, this.deps.arkCodexHome);
+        const personal = checkCodexPersonal(home);
         if (personal.length) throw new IsolationError(personal);
         const privateRoot = join(dir, 'skills');
         const built = buildSkillFolder('codex-root', privateRoot, agent.skills, index);
@@ -134,7 +136,7 @@ export class AgentRunner {
         session = await this.deps.startCodex({
           exe,
           cwd: projectDir,
-          env: this.deps.env(),
+          env: { ...this.deps.env(), ...(home !== this.deps.codexHome && { CODEX_HOME: home }) },
           privateRoot,
           expectedFolders: built.folders,
           model,
@@ -172,7 +174,16 @@ export class AgentRunner {
   }
 
   /** Sends one message and waits for the turn to end. Rejects on an engine error, on timeout, or when stop(chatId) runs first. */
-  async turn(chatId: string, text: string, timeoutMs = 900_000, timeoutMessage = 'The agent timed out', images?: ImageInput[]): Promise<TurnResult> {
+  turn(chatId: string, text: string, timeoutMs = 900_000, timeoutMessage = 'The agent timed out', images?: ImageInput[]): Promise<TurnResult> {
+    return this.wait(chatId, () => this.send(chatId, text, images), timeoutMs, timeoutMessage);
+  }
+
+  /** Compacts the chat's context and waits for it; the session goes on. Rejects like turn(), and when nothing was compacted. */
+  async compact(chatId: string): Promise<void> {
+    await this.wait(chatId, () => this.session(chatId).compact(), 900_000, 'The compaction timed out');
+  }
+
+  private async wait(chatId: string, start: () => void, timeoutMs: number, timeoutMessage: string): Promise<TurnResult> {
     let off = () => {};
     let timer: NodeJS.Timeout | undefined;
     try {
@@ -188,7 +199,7 @@ export class AgentRunner {
         });
         timer = setTimeout(() => reject(new Error(timeoutMessage)), timeoutMs);
         try {
-          this.send(chatId, text, images);
+          start();
         } catch (e) {
           reject(e);
         }
@@ -200,17 +211,19 @@ export class AgentRunner {
     }
   }
 
-  send(chatId: string, text: string, images?: ImageInput[]): void {
+  private session(chatId: string): EngineSession {
     const s = this.live.get(chatId);
     if (!s) throw new Error('Unknown chat');
-    s.session.send(text, images); // busy and session ended propagate
+    return s.session;
+  }
+
+  send(chatId: string, text: string, images?: ImageInput[]): void {
+    this.session(chatId).send(text, images); // busy and session ended propagate
   }
 
   /** Answers an approval event of the chat's session. Unknown chat or a no-longer-pending id throws. */
   answer(chatId: string, id: string, allow: boolean): void {
-    const s = this.live.get(chatId);
-    if (!s) throw new Error('Unknown chat');
-    s.session.answer(id, allow);
+    this.session(chatId).answer(id, allow);
   }
 
   stop(chatId: string): void {

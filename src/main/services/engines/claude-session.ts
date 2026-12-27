@@ -9,15 +9,27 @@ import { jsonLines, nodeSpawn, spawnCommand, type EngineSession, type SpawnFn } 
 const STDERR_TAIL = 500;
 const CLAUDE_WINDOW_MINUTES: Record<string, number> = { five_hour: 300, seven_day: 10080 };
 
-/** The 5-hour or weekly window of a `rate_limit_event` line; any other limit type, or a missing figure, gives nothing. */
-export function claudeRateLimit(line: Record<string, unknown>): UsageWindow | undefined {
+/**
+ * The 5-hour and weekly windows of a `rate_limit_event` line, and the one that refused the turn, if any. Newer CLIs list
+ * both under unifiedWindows; older ones put a single window's figures at the top level. Other limit types give nothing.
+ */
+export function claudeRateLimits(line: Record<string, unknown>): { windows: UsageWindow[]; refused?: UsageWindow } {
   const info = obj(line.rate_limit_info);
-  const minutes = CLAUDE_WINDOW_MINUTES[str(info?.rateLimitType) ?? ''];
-  const utilization = num(info?.utilization);
-  const resetsAt = num(info?.resetsAt);
-  const rejected = info?.status === 'rejected'; // a refused turn: the window is full even when no figure came with it
-  if (!minutes || resetsAt === undefined || (utilization === undefined && !rejected)) return undefined;
-  return { usedPct: rejected ? 100 : Math.round(utilization! * 100), resetsAt, minutes };
+  const unified = obj(info?.unifiedWindows);
+  const windows: UsageWindow[] = [];
+  let refused: UsageWindow | undefined;
+  for (const [type, minutes] of Object.entries(CLAUDE_WINDOW_MINUTES)) {
+    const own = info?.rateLimitType === type; // the top-level figures are about this window
+    const w = { ...obj(unified?.[type]), ...(own ? info : {}) };
+    const utilization = num(w.utilization);
+    const resetsAt = num(w.resetsAt);
+    const rejected = w.status === 'rejected'; // the window is full even when no figure came with it
+    if (resetsAt === undefined || (utilization === undefined && !rejected)) continue;
+    const window = { usedPct: rejected ? 100 : Math.round(utilization! * 100), resetsAt, minutes };
+    windows.push(window);
+    if (own && rejected) refused = window;
+  }
+  return { windows, refused };
 }
 
 /**
@@ -44,6 +56,7 @@ export function startClaudeSession(o: {
   let model = '';
   let lastRequest: number | undefined; // context filled by the turn's last request (the final assistant event)
   let stderr = '';
+  let compaction: 'running' | 'done' | undefined; // set by compact(); done once Claude reports the compact boundary
   let refused: UsageWindow | undefined; // the window a rate_limit_event marked as rejected during this turn
   const pending = new Map<string, { input: Record<string, unknown>; tool: string }>();
   let shellStateKnown = true; // arbitrary approved commands can change cwd, aliases or the shell environment
@@ -73,12 +86,14 @@ export function startClaudeSession(o: {
       checked = true;
       model = str(line.model) ?? model;
     } else if (line.type === 'rate_limit_event') {
-      const w = claudeRateLimit(line);
-      if (w) emit({ type: 'limits', engine: 'claude', windows: [w] });
-      if (w && obj(line.rate_limit_info)?.status === 'rejected') refused = w;
+      const limits = claudeRateLimits(line);
+      if (limits.windows.length) emit({ type: 'limits', engine: 'claude', windows: limits.windows });
+      if (limits.refused) refused = limits.refused;
     } else if (!checked) {
       // Output before any init means the check never ran: same as a failed check.
       if (line.type === 'assistant' || line.type === 'result' || line.type === 'control_request') isolationStop('no init event');
+    } else if (line.type === 'system' && line.subtype === 'compact_boundary') {
+      if (compaction) compaction = 'done';
     } else if (line.type === 'control_request') {
       const id = str(line.request_id);
       const req = obj(line.request);
@@ -111,9 +126,11 @@ export function startClaudeSession(o: {
       pending.clear();
       const window = refused;
       refused = undefined;
+      const notCompacted = compaction === 'running'; // a /compact that did nothing still ends as a plain success
+      compaction = undefined;
       // A usage limit comes back as subtype success with is_error and the limit text as the result.
-      if (line.subtype !== 'success' || line.is_error === true) {
-        const detail = str(line.result) || (str(line.subtype) ?? 'unknown result');
+      if (line.subtype !== 'success' || line.is_error === true || notCompacted) {
+        const detail = str(line.result) || (notCompacted ? 'Claude did not compact the session' : (str(line.subtype) ?? 'unknown result'));
         if (window || isLimitText(str(line.result))) return emit({ type: 'error', kind: 'limit', engine: 'claude', detail, window });
         return emit({ type: 'error', kind: 'engine', detail: line.subtype !== 'success' ? (str(line.subtype) ?? 'unknown result') : detail });
       }
@@ -137,9 +154,14 @@ export function startClaudeSession(o: {
       busy = true;
       lastRequest = undefined;
       refused = undefined;
+      compaction = undefined;
       const pictures = images.map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.mime, data: i.data } }));
       const msg = { type: 'user', message: { role: 'user', content: [...pictures, { type: 'text', text }] } };
       child.stdin.write(JSON.stringify(msg) + '\n');
+    },
+    compact() {
+      this.send('/compact');
+      compaction = 'running';
     },
     stop() {
       if (ended) return;

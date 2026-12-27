@@ -23,7 +23,7 @@ import { CLAUDE_TIER_MODEL, CODEX_TIER_EFFORT } from '../engines/models';
 import { tokensBy, windowLines } from '@shared/thread-view';
 import { qualityLines, qualityReport } from '@shared/quality';
 import { mergeTags } from '@shared/tokens';
-import type { ChatEvent, TurnResult, UsageWindow } from '@shared/types';
+import type { ChatEvent, ContextMode, TurnResult, UsageWindow } from '@shared/types';
 import { moveWindows } from '@shared/usage-math';
 import type { AgentRunner } from '../agent-runner';
 import type { Catalog } from '../catalog';
@@ -45,9 +45,10 @@ export type ConductorDeps = {
   store: ThreadStore;
   catalog: Pick<Catalog, 'get' | 'list'>;
   head: () => AgentDef;
-  runner: Pick<AgentRunner, 'startAgent' | 'turn' | 'stop' | 'answer' | 'onEvent'>;
+  runner: Pick<AgentRunner, 'startAgent' | 'turn' | 'compact' | 'stop' | 'answer' | 'onEvent'>;
   workspace: Workspace;
   handoffThreshold?: (engine: EngineId) => number; // percent used
+  contextMode?: () => ContextMode; // what a session does at that threshold; handoff when absent
   worktrees: string; // root folder of the threads' worktrees
   windows: (engine: EngineId) => { fiveHour?: UsageWindow; weekly?: UsageWindow } | undefined; // the account's current usage windows
   checksStopMs?: number; // how long pause and a permission change wait for stopped checks to exit
@@ -88,6 +89,7 @@ export class Conductor {
   private readonly sessions = new Map<string, Map<string, string>>(); // threadId -> agentId -> chatId
   private readonly engines = new Map<string, EngineId>(); // chatId -> the engine that runs it
   private readonly tiers = new Map<string, Level>(); // chatId -> the tier it runs at (its level, unless the model is locked)
+  private readonly compacted = new Set<string>(); // chatIds compacted since their last turn: the summary may have lost the team's ids
   private readonly pending = new Map<string, Map<number, { chatId: string; id: string; effect: string }>>();
   // threadId -> the pending project code card; in memory only, so after a restart the card shows as expired and is asked again.
   // `plain`: a one-off decision (requirement changes); nothing is remembered on the thread.
@@ -779,6 +781,7 @@ export class Conductor {
   private stopChat(chatId: string): void {
     this.engines.delete(chatId);
     this.tiers.delete(chatId);
+    this.compacted.delete(chatId);
     try {
       this.deps.runner.stop(chatId);
     } catch {
@@ -987,7 +990,8 @@ export class Conductor {
     const parts: string[] = [];
     if (fresh && o.build?.lead) parts.push('[Ark] ' + o.build.lead);
     if (fresh && handoff) parts.push('[Ark] ' + NOTES.fresh(handoff.text));
-    if (fresh && !o.build && t.team.length) parts.push('[Ark] ' + NOTES.roster(t.team.map((a) => ({ id: a, name: names[a] ?? a }))));
+    const reminded = this.compacted.delete(chatId);
+    if ((fresh || reminded) && !o.build && t.team.length) parts.push('[Ark] ' + NOTES.roster(t.team.map((a) => ({ id: a, name: names[a] ?? a }))));
     const unseen = seen === undefined ? [] : all.filter((m) => m.seq > seen);
     const readFile = (file: string) => {
       try {
@@ -1005,7 +1009,10 @@ export class Conductor {
         // notes deleted by hand: the handoff and the transcript still go in
       }
     }
-    parts.push(formatForAgent(unseen, all, names, agent, (a) => readFile(a.file)?.toString('utf8')));
+    // A compacted session leaves no handoff behind: when it is lost (restart, pause), the replay carries the agent's own replies too.
+    // ponytail: the replay starts at the last handoff, so it grows with the thread; keep the engine's compact summary if it gets too long.
+    const self = fresh && !o.build && this.deps.contextMode?.() === 'compact' ? '' : agent;
+    parts.push(formatForAgent(unseen, all, names, self, (a) => readFile(a.file)?.toString('utf8')));
     const images: ImageInput[] = unseen.flatMap((m) =>
       m.kind === 'user'
         ? (m.attachments ?? []).flatMap((a) => {
@@ -1070,10 +1077,26 @@ export class Conductor {
     const board = !bad && !error && parsed.board && canEditBoard(t, agent) ? [this.editBoard(t, agent, parsed.board)] : [];
     this.save(t, [msg, ...board]);
 
-    // The handoff (live sessions only; build sessions are short).
+    // The context is full enough (live sessions only; build sessions are short): compact the session, or hand off.
+    // A session raised for one turn is dropped right after it, so it always hands off.
+    const full = !o.build && !o.action && needsHandoff(result.contextUsed ?? result.tokens.input, result.contextWindow, engine ? (this.deps.handoffThreshold?.(engine) ?? 40) / 100 : undefined);
+    const def = this.def(agent);
+    const oneTurn = !!def && atLevel(def, o.level) !== def;
+    let compacted = false;
+    if (full && !oneTurn && this.deps.contextMode?.() === 'compact') {
+      try {
+        await runner.compact(chatId);
+        compacted = true;
+        if (live()) this.compacted.add(chatId);
+      } catch (e) {
+        if (live()) this.save(t, [store.append(id, { kind: 'note', text: `${names[agent] ?? agent} could not compact its session, so it hands off instead: ${e instanceof Error ? e.message : String(e)}` })]);
+      }
+      if (!live()) return undefined;
+    }
+
     // A failed handoff loses only the handoff: the session is dropped (the next turn replays the
     // transcript from the last handoff) and the reply's own step still runs.
-    if (!o.build && !o.action && needsHandoff(result.contextUsed ?? result.tokens.input, result.contextWindow, engine ? (this.deps.handoffThreshold?.(engine) ?? 40) / 100 : undefined)) {
+    if (full && !compacted) {
       let h: TurnResult | Error;
       try {
         h = await runner.turn(chatId, '[Ark] ' + NOTES.handoff);

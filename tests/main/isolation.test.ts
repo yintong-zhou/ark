@@ -1,12 +1,13 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import {
   ancestorInstructions,
   checkClaudeInit,
   checkCodexMcp,
   checkCodexPersonal,
+  sessionCodexHome,
   checkCodexSkills,
   claudeArgs,
   claudeEnv,
@@ -316,4 +317,50 @@ test('claudeSettingsProblem fails closed on a file it cannot parse', () => {
   expect(claudeSettingsProblem(root)).toMatch(/settings\.json is not valid JSON/);
   writeSettings(root, '[]');
   expect(claudeSettingsProblem(root)).toMatch(/is not valid JSON/);
+});
+
+describe('sessionCodexHome', () => {
+  let root: string;
+  let user: string;
+  let ark: string;
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'ark-homes-'));
+    user = join(root, 'user');
+    ark = join(root, 'ark');
+    mkdirSync(user);
+    writeFileSync(join(user, 'auth.json'), 'login');
+  });
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  test('without personal instructions the user home is used and nothing is created', () => {
+    expect(sessionCodexHome(user, ark)).toBe(user);
+    expect(existsSync(ark)).toBe(false);
+  });
+
+  test('with them, a home holding only a link to the login; made once, and followed when the login moves', () => {
+    writeFileSync(join(user, 'AGENTS.md'), 'mine');
+    expect(sessionCodexHome(user, ark)).toBe(ark);
+    expect(readdirSync(ark)).toEqual(['auth.json']);
+    expect(readlinkSync(join(ark, 'auth.json'))).toBe(join(user, 'auth.json'));
+    const made = lstatSync(join(ark, 'auth.json')).ctimeMs;
+    expect(sessionCodexHome(user, ark)).toBe(ark);
+    expect(lstatSync(join(ark, 'auth.json')).ctimeMs).toBe(made); // not replaced under a running session
+
+    const moved = join(root, 'moved');
+    mkdirSync(moved);
+    writeFileSync(join(moved, 'AGENTS.override.md'), 'mine');
+    writeFileSync(join(moved, 'auth.json'), 'login 2');
+    expect(sessionCodexHome(moved, ark)).toBe(ark);
+    expect(readFileSync(join(ark, 'auth.json'), 'utf8')).toBe('login 2');
+    expect(readFileSync(join(user, 'auth.json'), 'utf8')).toBe('login'); // the old login is not touched
+  });
+
+  test('a separate sign-in for Ark is kept, even with no login in the user home', () => {
+    writeFileSync(join(user, 'AGENTS.md'), 'mine');
+    rmSync(join(user, 'auth.json'));
+    expect(() => sessionCodexHome(user, ark)).toThrow(/no .*auth\.json to link to.*codex login/);
+    writeFileSync(join(ark, 'auth.json'), 'own');
+    expect(sessionCodexHome(user, ark)).toBe(ark);
+    expect(readFileSync(join(ark, 'auth.json'), 'utf8')).toBe('own');
+  });
 });
