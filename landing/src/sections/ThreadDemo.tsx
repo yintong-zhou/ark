@@ -167,7 +167,7 @@ export function ThreadDemo() {
     >
       {/* Project rail */}
       <div className="hidden flex-col items-center gap-3 bg-rail py-4 md:flex">
-        <img src="/logo.png" alt="" width="32" height="32" className="mb-2 size-8" />
+        <img src="/ark-icona-media-scura.svg" alt="" width="32" height="32" className="mb-2 size-8" />
         {['Ma', 'Ap', 'Ar'].map((t, i) => (
           <span
             key={t}
