@@ -1,7 +1,7 @@
 import type { Project } from '@shared/thread';
-import logo from '../assets/logo.png';
 import type { Area } from '../agents';
 import { initials } from './Avatar';
+import { Logo } from './Logo';
 import { ICON_BUTTON } from './ui';
 import { Highlight, LayoutGroup } from '../motion';
 import { ArrowIcon, ChatIcon, PlusIcon, SettingsIcon } from './Icons';
@@ -33,7 +33,7 @@ export function Rail({ projects, waiting, area, projectId, onProject, onAddProje
           <button type="button" onClick={onBack} disabled={!onBack} aria-label="Back" title="Back" className={`${ICON_BUTTON} no-drag !size-3`}><ArrowIcon dir="back" /></button>
           <button type="button" onClick={onForward} disabled={!onForward} aria-label="Forward" title="Forward" className={`${ICON_BUTTON} no-drag !size-3`}><ArrowIcon dir="forward" /></button>
         </div>
-        <img src={logo} alt="Ark" draggable={false} className="size-5" />
+        <Logo />
       </div>
 
       <ul className="flex min-h-0 w-full flex-col items-center gap-1.5 overflow-y-auto py-1">
