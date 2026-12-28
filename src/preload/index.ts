@@ -65,6 +65,12 @@ const api: ArkApi = {
     replace: () => ipcRenderer.invoke('skills:replace'),
     remove: (name) => ipcRenderer.invoke('skills:remove', name),
   },
+  openrouter: {
+    configured: () => ipcRenderer.invoke('openrouter:configured'),
+    connect: (key) => ipcRenderer.invoke('openrouter:connect', key),
+    disconnect: () => ipcRenderer.invoke('openrouter:disconnect'),
+    models: () => ipcRenderer.invoke('openrouter:models'),
+  },
   engines: {
     status: () => ipcRenderer.invoke('engines:status'),
     codexModels: () => ipcRenderer.invoke('engines:codex-models'),
@@ -72,7 +78,7 @@ const api: ArkApi = {
   },
   chat: {
     pickFolder: () => ipcRenderer.invoke('chat:pick-folder'),
-    start: (agentId, projectDir, mode) => ipcRenderer.invoke('chat:start', agentId, projectDir, mode),
+    start: (agentId, projectDir, mode, openRouterModel) => ipcRenderer.invoke('chat:start', agentId, projectDir, mode, openRouterModel),
     send: (chatId, text) => ipcRenderer.invoke('chat:send', chatId, text),
     readFile: (chatId, rel) => ipcRenderer.invoke('chat:read-file', chatId, rel),
     stop: (chatId) => ipcRenderer.invoke('chat:stop', chatId),

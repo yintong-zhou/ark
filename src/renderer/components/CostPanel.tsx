@@ -38,7 +38,7 @@ export function CostPanel({ thread, messages, agents }: { thread: Thread; messag
           Thread cost
           {priced && (
             <InfoTip label="Thread cost">
-              Estimated at standard public API list prices as of {PRICES_CHECKED}, not what a subscription or your API
+              OpenRouter reports its own costs. Other prices use public API rates as of {PRICES_CHECKED}, not what a subscription or your API
               account bills. Cache writes are counted as plain input; long-context, regional, fast-mode and discounted
               rates are not applied.
             </InfoTip>
@@ -46,7 +46,7 @@ export function CostPanel({ thread, messages, agents }: { thread: Thread; messag
         </h3>
         <span className="font-heading text-[36px] font-medium leading-none tracking-[-0.02em] text-secondary">{priced ? `≈ ${formatUsd(total)}` : 'n/a'}</span>
         <p className="text-meta leading-[18px] text-muted">
-          {models.length === 0 ? 'No agent has answered yet.' : `Estimated at API list prices.${unpriced.length ? ` ${unpriced.join(', ')} ${unpriced.length === 1 ? 'has' : 'have'} no estimate.` : ''}`}
+          {models.length === 0 ? 'No agent has answered yet.' : `${models.some((m) => m.t.costUsd !== undefined) ? 'Includes costs reported by OpenRouter.' : 'Estimated at API list prices.'}${unpriced.length ? ` ${unpriced.join(', ')} ${unpriced.length === 1 ? 'has' : 'have'} no estimate.` : ''}`}
         </p>
       </div>
 

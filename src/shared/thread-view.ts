@@ -65,7 +65,14 @@ export function tokensBy(messages: ThreadMessage[], key: (m: AgentMessage) => st
   const out: Record<string, TokenCount> = {};
   for (const m of messages) {
     if (m.kind !== 'agent') continue;
-    const t = (out[key(m)] ??= { input: 0, cached: 0, output: 0 });
+    const id = key(m);
+    const previous = out[id];
+    const t = (out[id] ??= { input: 0, cached: 0, output: 0 });
+    // Never present a partial sum as the price of all turns.
+    if (!previous || t.costUsd !== undefined) {
+      if (m.tokens.costUsd === undefined) delete t.costUsd;
+      else t.costUsd = (t.costUsd ?? 0) + m.tokens.costUsd;
+    }
     t.input += m.tokens.input;
     t.cached += m.tokens.cached;
     t.output += m.tokens.output;

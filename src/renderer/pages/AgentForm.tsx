@@ -1,5 +1,5 @@
 ﻿﻿import { useState } from 'react';
-import { AGENT_ID_RE, agentId, isLocked, validateAgent, type AgentDef, type EngineId, type EngineSetting, type Permissions } from '@shared/agent-file';
+import { AGENT_ID_RE, agentId, isLocked, validateAgent, type AgentDef, type InstalledEngines, type EngineSetting, type Permissions } from '@shared/agent-file';
 import type { ImageInput } from '@shared/attachments';
 import { FACES, nextFace } from '@shared/avatars';
 import type { SkillInfo } from '@shared/types';
@@ -18,14 +18,14 @@ const NEW_AGENT: AgentDef = { id: '', name: '', description: '', engine: { kind:
 export function AgentForm({ id, draft, onBack }: { id?: string; draft?: AgentDef; onBack: () => void }) {
   const { catalog, skills, engines, codex, error, reloadSkills } = useCatalog();
   const existing = id ? catalog?.agents.find((a) => a.id === id) : undefined;
-  const installed = { claude: engines.some((e) => e.id === 'claude' && e.installed), codex: engines.some((e) => e.id === 'codex' && e.installed) };
+  const installed = { openrouter: engines.some((e) => e.id === 'openrouter' && e.installed), claude: engines.some((e) => e.id === 'claude' && e.installed), codex: engines.some((e) => e.id === 'codex' && e.installed) };
   return <Page title={id ? 'Edit agent' : 'New agent'} meta={['Saved to the catalog only when you press Save']} narrow>
     {catalog === null ? <p className="text-muted">{error ?? 'Loading.'}</p> : id && !existing ? <p className="text-muted">This agent no longer exists.</p> :
       <Form initial={existing ?? draft ?? NEW_AGENT} isNew={!id} taken={catalog.agents.map((a) => a.id)} face={nextFace(catalog.agents.map((a) => a.avatar))} skills={skills} reloadSkills={reloadSkills} installed={installed} codex={codex} onDone={onBack} />}
   </Page>;
 }
 
-function Form({ initial, isNew, taken, face, skills, reloadSkills, installed, codex, onDone }: { initial: AgentDef; isNew: boolean; taken: string[]; face: string; skills: SkillInfo[]; reloadSkills: () => Promise<void>; installed: Record<EngineId, boolean>; codex: string[]; onDone: () => void }) {
+function Form({ initial, isNew, taken, face, skills, reloadSkills, installed, codex, onDone }: { initial: AgentDef; isNew: boolean; taken: string[]; face: string; skills: SkillInfo[]; reloadSkills: () => Promise<void>; installed: InstalledEngines; codex: string[]; onDone: () => void }) {
   const [alias, setAlias] = useState(initial.alias ?? initial.name);
   const [role, setRole] = useState(initial.role ?? '');
   const [username, setUsername] = useState(isNew ? initial.id || agentId(initial.role || initial.alias || initial.name) : initial.id);
@@ -33,6 +33,7 @@ function Form({ initial, isNew, taken, face, skills, reloadSkills, installed, co
   const [description, setDescription] = useState(initial.description);
   const [engine, setEngine] = useState<EngineSetting>(initial.engine);
   const [lock, setLock] = useState(isNew ? false : isLocked(initial));
+  const remote = engine.kind === 'model' && engine.engine === 'openrouter';
   const [permissions, setPermissions] = useState<Permissions>(initial.permissions);
   const [picked, setPicked] = useState(initial.skills);
   const [prompt, setPrompt] = useState(initial.prompt);
@@ -63,7 +64,7 @@ function Form({ initial, isNew, taken, face, skills, reloadSkills, installed, co
   };
   const writePrompt = async () => {
     setWriting(true); setWriteError(undefined);
-    try { setPrompt(await window.ark.catalog.writePrompt({ name, alias: alias.trim(), role: role.trim(), description, permissions, skills: picked, prompt })); }
+    try { setPrompt(await window.ark.catalog.writePrompt({ name, alias: alias.trim(), role: role.trim(), description, permissions, skills: remote ? [] : picked, prompt })); }
     catch (e) { setWriteError(readable(e)); } finally { setWriting(false); }
   };
   const upload = async () => { try { setImageError(undefined); const pickedImage = await window.ark.catalog.pickImage(); if (pickedImage) { setImage(pickedImage); setAvatar('custom'); } } catch (e) { setImageError(readable(e)); } };
@@ -74,9 +75,12 @@ function Form({ initial, isNew, taken, face, skills, reloadSkills, installed, co
     <Field label="Role" hint="Shown next to the alias: Forge - Backend dev."><input value={role} maxLength={60} onChange={(e) => changeName(alias, e.target.value)} className={INPUT} /></Field>
     <Field label="Username" hint="How you call it in a thread. Cannot change after creation."><div className="flex items-center gap-1"><span>@</span><input value={username} readOnly={!isNew} onChange={(e) => { setUsernameEdited(true); setUsername(e.target.value); }} className={INPUT} /></div></Field>
     <Field label="Task" hint="One sentence. The Head of Staff reads it to decide who to involve."><textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} className={FIELD} /></Field>
-    <ModelField engine={engine} lock={lock} installed={installed} codex={codex} onChange={(e, l) => { setEngine(e); setLock(l); }} />
+    <ModelField engine={engine} lock={lock} installed={installed} codex={codex} builder={permissions === 'build'} onChange={(e, l) => { setEngine(e); setLock(l); }} />
     <Field label="Can change files"><Select label="Can change files" value={permissions} onChange={(v) => setPermissions(v as Permissions)} options={[{ value: 'read-only', label: 'No - advisor only' }, { value: 'build', label: 'Yes - can write code in the thread worktree' }]} className="w-full" /></Field>
-    <SkillsField skills={skills} picked={picked} onChange={setPicked} onReload={reloadSkills} />
+    {remote && permissions === 'build' && <p className="text-meta text-text-2">
+      Builders can read and edit files only in the thread worktree during the build phase. OpenRouter and the model provider receive the contents of files the agent reads.
+    </p>}
+    {!remote && <SkillsField skills={skills} picked={picked} onChange={setPicked} onReload={reloadSkills} />}
     <div className="flex flex-col gap-0.5">
       <div className="flex items-center justify-between gap-1">
         <span className="flex items-center gap-[4px]">

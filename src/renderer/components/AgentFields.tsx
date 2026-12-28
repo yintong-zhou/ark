@@ -1,17 +1,61 @@
-import { useState, type ReactNode } from 'react';
-import { engineString, modelOptions, parseEngineSetting, type EngineId, type EngineSetting } from '@shared/agent-file';
+import { OpenRouterModel } from './OpenRouterModel';
+import type { OpenRouterModelInfo } from '@shared/openrouter';
+import { readable } from '../errors';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { engineString, modelOptions, parseEngineSetting, type InstalledEngines, type EngineSetting } from '@shared/agent-file';
 import type { SkillInfo } from '@shared/types';
 import { Field, InfoTip } from './InfoTip';
 import { Select } from './Select';
 import { BUTTON, INPUT } from './ui';
 
-export function ModelField({ engine, lock, installed, codex, onChange }: { engine: EngineSetting; lock: boolean; installed: Record<EngineId, boolean>; codex: string[]; onChange: (engine: EngineSetting, lock: boolean) => void }) {
+export function ModelField({ engine, lock, installed, codex, builder = false, onChange }: { engine: EngineSetting; lock: boolean; installed: InstalledEngines; codex: string[]; builder?: boolean; onChange: (engine: EngineSetting, lock: boolean) => void }) {
+  const remote = engine.kind === 'model' && engine.engine === 'openrouter';
+  const options = modelOptions(installed, codex, remote ? { kind: 'auto' } : engine);
+  options.push({ value: 'openrouter', label: 'OpenRouter' });
+  const choose = (model: string) => onChange({ kind: 'model', engine: 'openrouter', model }, true);
   return <div className="flex flex-col gap-1">
     <Field label="Model" hint="Unlocked: the Head of Staff may go up or down with the difficulty of the task, and a minor or major build phase runs on a lighter or stronger model.">
-      <Select label="Model" value={engineString(engine)} onChange={(v) => { const next = parseEngineSetting(v); if (next) onChange(next, next.kind === 'model' ? lock : false); }} options={modelOptions(installed, codex, engine)} className="w-full" />
+      <Select label="Model" value={remote ? 'openrouter' : engineString(engine)} onChange={(v) => {
+        if (v === 'openrouter') return choose(remote ? engine.model : '');
+        const next = parseEngineSetting(v);
+        if (next) onChange(next, next.kind === 'model' && !remote ? lock : false);
+      }} options={options} className="w-full" />
     </Field>
-    {engine.kind === 'model' && <label className="flex items-center gap-1"><input type="checkbox" checked={lock} onChange={(e) => onChange(engine, e.target.checked)} className="accent-neutral-light" />Lock this model</label>}
+    {remote && <ChatModel value={engine.model} onChange={choose} connected={!!installed.openrouter} builder={builder} />}
+    {!remote && engine.kind === 'model' && <label className="flex items-center gap-1"><input type="checkbox" checked={lock} onChange={(e) => onChange(engine, e.target.checked)} className="accent-neutral-light" />Lock this model</label>}
   </div>;
+}
+
+export function ChatModel({ value, onChange, connected, builder = false }: { value: string; onChange: (id: string) => void; connected: boolean; builder?: boolean }) {
+  const [models, setModels] = useState<OpenRouterModelInfo[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string>();
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    window.ark.openrouter.models().then((items) => {
+      if (!live) return;
+      setModels(items);
+      if (!items.length) setError('No chat models returned.');
+    }, (e) => { if (live) setError(readable(e)); }).finally(() => { if (live) setLoading(false); });
+    return () => { live = false; };
+  }, [attempt]);
+  const ordered = useMemo(() => builder
+    ? models.toSorted((a, b) => Number(b.supportsTools === true) - Number(a.supportsTools === true))
+    : models, [models, builder]);
+  const tools = models.find(model => model.id === value)?.supportsTools;
+  return <>
+    <OpenRouterModel label={builder ? 'OpenRouter builder model' : 'OpenRouter chat model'} value={value} onChange={onChange}
+      models={ordered} loading={loading} error={error}
+      onRetry={() => { setError(undefined); setLoading(true); setAttempt(attempt + 1); }} />
+    {builder && !loading && <p role="status" className={`text-meta ${tools === false ? 'text-warning-text' : 'text-text-2'}`}>
+      {!value ? 'Builders need a model with tool calling.' : tools === true ? 'This model supports tool calling.'
+        : tools === false ? 'This model cannot use file tools. Choose a model with tool calling or set this agent to advisor only.'
+        : 'Tool support is unknown. Check that this model supports tool calling before building.'}
+    </p>}
+    {!connected && <p className="text-meta text-warning-text">Connect your API key in Settings &gt; Integrations before starting a chat.</p>}
+    <p className="text-meta text-muted">This model stays fixed. OpenRouter and the model provider receive the prompt, conversation and attachments. Chat has no local file access. Shell commands and installed skills are unavailable.</p>
+  </>;
 }
 
 const SOURCE_LABEL: Record<string, string> = { ark: 'Ark' };

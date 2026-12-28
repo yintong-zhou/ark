@@ -243,13 +243,13 @@ function Row({ a, problems, move, entrance, onNavigate }: { a: AgentDef; problem
         <div className="flex items-baseline gap-1">
           <h2 className="text-body">{a.name}</h2>
           <span className="flex items-center gap-1 text-meta text-muted">
-            {a.engine.kind !== 'auto' && <EngineLogo id={a.engine.engine} size={14} />}
-            <span>{formatEngineSetting(a.engine)}</span>
+            {a.engine.kind !== 'auto' && a.engine.engine !== 'openrouter' && <EngineLogo id={a.engine.engine} size={14} />}
+            <span className="wrap-anywhere">{formatEngineSetting(a.engine)}</span>
             {a.engine.kind !== 'model' && <span className="capitalize">{a.tier}</span>}
           </span>
         </div>
         {a.description && <p className="line-clamp-2 max-w-[65ch] text-muted">{a.description}</p>}
-        {a.skills.length > 0 && (
+        {a.skills.length > 0 && !(a.engine.kind === 'model' && a.engine.engine === 'openrouter') && (
           <ul className="flex flex-wrap gap-0.5">
             {a.skills.map((s) => (
               <li key={s} className="rounded-full bg-raised px-1 text-meta text-muted">{s}</li>

@@ -29,8 +29,9 @@ export const isProjectCheck = (command: unknown): boolean =>
 /** Positive allowlist only. Unrecognized inputs and shell syntax always reach the user; a project check only once `projectCode` (the user's consent) is given. */
 export function decideApproval(request: ApprovalRequest | undefined, root: string, projectCode: boolean): { allow: boolean; reason: string } {
   const ask = { allow: false, reason: 'Sensitive or unrecognized action' };
-  if (!request || request.engine !== 'claude') return ask;
+  if (!request || (request.engine !== 'claude' && request.engine !== 'openrouter')) return ask;
   const { input, tool, cwd } = request;
+  if (request.engine === 'openrouter' && tool !== 'Edit' && tool !== 'Write') return ask;
   if (input.dangerouslyDisableSandbox || input.grantRoot || input.additionalPermissions || input.arkShellStateUnknown) return ask;
   try {
     const actual = realpathSync(cwd);

@@ -14,8 +14,8 @@ behavior in `README.md`.
 
 ## Layout
 
-- `src/main/services/`: app logic. `adapters/` (agent detection and usage), `engines/` (Claude/Codex sessions,
-  isolation, project rules), `threads/` (conductor, protocol, build rules, workspace/worktree, store), `files/`
+- `src/main/services/`: app logic. `adapters/` (agent detection and usage), `engines/` (Claude/Codex/OpenRouter sessions,
+  isolation, project rules), `openrouter/` (API client and key, the builder's file tools), `threads/` (conductor, protocol, build rules, workspace/worktree, store), `files/`
   (explorer and editor: path guard, file operations, watcher), `git/` (the Git UI's runner and operations).
 - `src/renderer/editor/`, `src/renderer/files/`, `src/renderer/git/`: module-level stores for open tabs (Monaco, loaded
   lazily), the file tree and the Git status.
@@ -36,6 +36,7 @@ behavior in `README.md`.
 - Agents are isolated: each sees only its own skills; the user's memory, plugins and MCP servers are left out. Don't weaken `engines/isolation.ts`.
 - Codex cannot skip the `AGENTS.md` of its home: when the user has one, agents run with `CODEX_HOME` = `%APPDATA%\ark\codex-home` (`sessionCodexHome`), whose `auth.json` is a link to the user's login. Never copy the login (Codex rotates the token) and never read it.
 - Agents are read-only by default. Only a thread's builders build, during the build phase, inside a Git worktree `ark/<title>-<id>`; risky actions need an approval card, except in a thread set to **Full access** (`src/shared/permissions.ts`), which is the default for new threads and chats (the user can lower it; legacy threads stay **Ask**). Keep that the only bypass. A build skips a review only after the user allowed it on a card.
+- OpenRouter agents have no local tools. Only the active phase's builder gets the file tools (`openrouter/build-files.ts`), limited to its assigned worktree; every write goes through the conductor's approvals. No shell: Ark installs its npm dependencies after project code consent, and new packages need a card outside **Full access** (so the builder may never write the npm lock file). The API key is encrypted with `safeStorage` and never leaves the main process, except to openrouter.ai. **Auto** never picks OpenRouter (it costs money).
 - Ark ships agent and team templates for many kinds of work, not only coding (`services/teams.ts`: IT Services in `it-services.ts`, the other teams as data in `team-templates.ts` built by `team-profile.ts`). They are copied into the user's catalog and never run from the app. Agent ids are global across teams, so each template team prefixes its ids. The Head of Staff (`src/main/services/head-of-staff.ts`) is built in and is not a catalog file; the user's agents do the planning, building and reviewing.
 - Ark's own Git runs without project hooks. Keep that.
 - The Git UI runs git only through `services/git/run.ts` (no hooks, literal pathspecs, no prompts).

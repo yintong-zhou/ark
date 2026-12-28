@@ -18,6 +18,7 @@ const MAX_BUFFER = 64 * 1024 * 1024;
 const SAFE_DIR = /^\w[\w.-]*$/;
 const SUB_CHECK = /^npm --prefix (\w[\w.-]*) run (typecheck|lint|test|build)$/;
 const PY_CHECKS = ['ruff check .', 'python -m pytest -q'] as const;
+const INSTALL = /^npm (?:--prefix \w[\w.-]* )?(?:ci|install)$/;
 const MAX_SUBDIRS = 8;
 
 /** Whether a check name is in the runner's fixed command set. */
@@ -57,6 +58,30 @@ function pythonChecks(dir: string): string[] {
       ((py || existsSync(join(dir, 'setup.py'))) && existsSync(join(dir, 'tests')))) out.push(PY_CHECKS[1]);
   return out;
 }
+type Manifest = Record<string, unknown>;
+function manifest(file: string): Manifest {
+  try {
+    return JSON.parse(read(file)) ?? {};
+  } catch {
+    return {};
+  }
+}
+/** The dependencies a package.json declares, or its entry in the lock file. */
+function declared(m: Manifest | undefined): string[] {
+  const all = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'].flatMap((field) =>
+    Object.entries((m?.[field] ?? {}) as Manifest).map(([name, version]) => `${name}@${String(version)}`));
+  return [...new Set(all)];
+}
+const NPM_LOCK = 'package-lock.json';
+const OTHER_LOCKS = ['yarn.lock', 'pnpm-lock.yaml', 'bun.lock', 'bun.lockb'];
+const LOCK_FILES = [NPM_LOCK, 'npm-shrinkwrap.json', ...OTHER_LOCKS];
+
+/**
+ * An install the checks need in `dir` ('' is the root). `command` is npm ci, or npm install when package.json changed
+ * what the lock file holds (`adds`: the new or changed dependencies); undefined for another package manager's project.
+ */
+export type Install = { dir: string; command?: string; adds: string[] };
+
 const venvPython = (dir: string) => [join(dir, '.venv', 'Scripts', 'python.exe'), join(dir, '.venv', 'bin', 'python')].find((p) => existsSync(p));
 
 /** True when `exe` is on PATH. The shell's own "not found" exit code and message depend on the platform and locale. */
@@ -68,7 +93,7 @@ function onPath(exe: string): boolean {
 /** The shell command for a check name; undefined for a name Ark does not know (never run). */
 function commandOf(dir: string, script: string): string | undefined {
   if ((CHECK_SCRIPTS as readonly string[]).includes(script)) return `npm run ${script}`;
-  if (SUB_CHECK.test(script)) return script;
+  if (SUB_CHECK.test(script) || INSTALL.test(script)) return script;
   if (!(PY_CHECKS as readonly string[]).includes(script)) return undefined;
   const venv = venvPython(dir); // the worktree's own environment, when the developer made one
   return venv ? `"${venv}" -m ${script.replace(/^python -m /, '')}` : script;
@@ -223,7 +248,11 @@ export const workspace = {
     return paths;
   },
 
-  diff: (dir: string, base: string) => gitOk(dir, ['diff', base, 'HEAD']),
+  /** Lock files come last: they can be longer than the rest, and a review reads only the start of a long diff. */
+  async diff(dir: string, base: string): Promise<string> {
+    const part = (...paths: string[]) => gitOk(dir, ['diff', base, 'HEAD', '--', ...paths]);
+    return (await part('.', ...LOCK_FILES.map((f) => `:(exclude,glob)**/${f}`))) + (await part(...LOCK_FILES.map((f) => `:(glob)**/${f}`)));
+  },
 
   log: (dir: string, base: string) => gitOk(dir, ['log', '--oneline', `${base}..HEAD`]),
 
@@ -247,6 +276,33 @@ export const workspace = {
   checkCommands(dir: string): string[] {
     return workspace.projectChecks(dir).flatMap((s) =>
       (CHECK_SCRIPTS as readonly string[]).includes(s) ? [`npm run ${s}`, ...(s === 'test' ? ['npm test'] : [])] : [s]);
+  },
+
+  /** What must be installed before the npm checks can run, for a builder without a shell (setupHints asks the others to do it). */
+  installs(dir: string): Install[] {
+    const subs = manifest(join(dir, 'package.json')).workspaces ? [] : npmSubdirs(dir); // the root install covers workspaces
+    return ['', ...subs].flatMap((sub): Install[] => {
+      const at = join(dir, sub);
+      const pkg = manifest(join(at, 'package.json'));
+      if (!pkg.workspaces && (!checkScripts(at).length || !declared(pkg).length)) return [];
+      const modules = join(at, 'node_modules');
+      if (OTHER_LOCKS.some((f) => existsSync(join(at, f)))) return existsSync(modules) ? [] : [{ dir: sub, adds: [] }];
+      const npm = sub ? `npm --prefix ${sub}` : 'npm';
+      const lock = manifest(join(at, NPM_LOCK)).packages as Record<string, Manifest> | undefined;
+      // The lock file also lists the project's own packages: workspaces and file: dependencies, by folder.
+      const own = Object.keys(lock ?? {}).filter((path) => path && !path.includes('node_modules') && !path.startsWith('..'));
+      const wanted = [declared(pkg), ...own.map((path) => declared(manifest(join(at, path, 'package.json'))))];
+      const held = [declared(lock?.['']), ...own.map((path) => declared(lock![path]))];
+      const adds = wanted.flatMap((all, i) => all.filter((dep) => !held[i].includes(dep)));
+      if (!lock || adds.length || wanted.flat().length !== held.flat().length) return [{ dir: sub, command: `${npm} install`, adds }];
+      // npm writes its own copy of the lock file last: without it, an install was interrupted.
+      return existsSync(join(modules, '.package-lock.json')) ? [] : [{ dir: sub, command: `${npm} ci`, adds }];
+    });
+  },
+
+  /** Whether Git ignores the path: an install must not end up in the build's commits. */
+  async ignored(dir: string, path: string): Promise<boolean> {
+    return (await git(dir, ['check-ignore', '-q', '--', path])).ok;
   },
 
   /** Runs every script in turn, even after a failure. An abort of `signal` stops the running one and skips the rest. */

@@ -197,6 +197,53 @@ test('runChecks skips a check whose tool is not installed and refuses unknown na
   }
 }, 60_000);
 
+test('installs: npm ci for what the lock file holds, npm install for anything new, nothing when it is not needed', () => {
+  const d = join(root, 'installs');
+  for (const sub of ['web', 'dep']) mkdirSync(join(d, sub), { recursive: true });
+  const json = (file: string, value: object) => writeFileSync(join(d, file), JSON.stringify(value));
+  const scripts = { test: 'node x' };
+  const ci = { dir: '', command: 'npm ci', adds: [] };
+  const install = (...adds: string[]) => ({ dir: '', command: 'npm install', adds });
+  json('package.json', { scripts });
+  expect(workspace.installs(d)).toEqual([]); // no dependencies
+  json('package.json', { scripts, devDependencies: { a: '1' } });
+  expect(workspace.installs(d)).toEqual([install('a@1')]); // no lock file
+  json('package-lock.json', { packages: { '': { devDependencies: { a: '1' } }, dep: {}, 'node_modules/a': { dependencies: { z: '9' } } } });
+  expect(workspace.installs(d)).toEqual([ci]);
+  mkdirSync(join(d, 'node_modules'));
+  expect(workspace.installs(d)).toEqual([ci]); // interrupted: npm did not get to its own lock file
+  json('node_modules/.package-lock.json', {});
+  expect(workspace.installs(d)).toEqual([]);
+  json('package.json', { scripts, devDependencies: { a: '2', c: '1' } });
+  expect(workspace.installs(d)).toEqual([install('a@2', 'c@1')]);
+  json('package.json', { scripts });
+  expect(workspace.installs(d)).toEqual([]);
+  json('package.json', { workspaces: ['dep'], devDependencies: { a: '1' } });
+  expect(workspace.installs(d)).toEqual([]);
+  json('dep/package.json', { dependencies: { new: '3' } }); // the project's own package asks for more
+  expect(workspace.installs(d)).toEqual([install('new@3')]);
+  rmSync(join(d, 'dep/package.json'));
+  json('package.json', { scripts, devDependencies: { a: '1' } });
+  json('web/package.json', { scripts, dependencies: { b: '1' } });
+  expect(workspace.installs(d)).toEqual([{ dir: 'web', command: 'npm --prefix web install', adds: ['b@1'] }]);
+  writeFileSync(join(d, 'web/pnpm-lock.yaml'), '');
+  expect(workspace.installs(d)).toEqual([{ dir: 'web', adds: [] }]); // not npm's project
+  mkdirSync(join(d, 'web/node_modules'));
+  expect(workspace.installs(d)).toEqual([]);
+});
+
+test('ignored follows each folder, and diff puts the lock files last', async () => {
+  await workspace.addWorktree(repo, wt, 'ark/x-12345678');
+  writeFileSync(join(wt, '.gitignore'), '/node_modules/\n');
+  expect(await workspace.ignored(wt, 'node_modules/x')).toBe(true);
+  expect(await workspace.ignored(wt, 'web/node_modules/x')).toBe(false);
+  mkdirSync(join(wt, 'web'));
+  for (const file of ['package-lock.json', 'web/package-lock.json', 'package.json', 'web/z.ts']) writeFileSync(join(wt, file), 'x\n');
+  await workspace.commitAll(wt, 'files');
+  const files = [...(await workspace.diff(wt, base)).matchAll(/^diff --git a\/(\S+)/gm)].map((m) => m[1]);
+  expect(files).toEqual(['.gitignore', 'package.json', 'web/z.ts', 'package-lock.json', 'web/package-lock.json']);
+});
+
 test('projectChecks is empty without package.json or with broken JSON', () => {
   expect(workspace.projectChecks(root)).toEqual([]);
   const d = join(root, 'bad');

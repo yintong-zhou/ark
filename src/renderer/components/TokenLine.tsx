@@ -1,3 +1,4 @@
+import { formatUsd } from '@shared/pricing';
 import type { TokenCount } from '@shared/types';
 import { TokenIcon } from './Icons';
 
@@ -19,6 +20,7 @@ export function TokenLine({ tokens }: { tokens: TokenCount }) {
           {nf.format(tokens[kind])}
         </span>
       ))}
+      {tokens.costUsd !== undefined && <span title="Reported by OpenRouter">{formatUsd(tokens.costUsd)}</span>}
     </span>
   );
 }

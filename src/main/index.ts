@@ -1,4 +1,5 @@
-import { app, BrowserWindow, ipcMain, screen } from 'electron';
+import { app, BrowserWindow, ipcMain, safeStorage, screen } from 'electron';
+import { OpenRouterClient } from './services/openrouter/client';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -137,6 +138,7 @@ app.whenReady().then(() => {
   } catch {
     // best effort: it is only temp
   }
+  const openrouter = new OpenRouterClient(userData, safeStorage);
   const runner = new AgentRunner({
     catalog,
     skills,
@@ -147,6 +149,7 @@ app.whenReady().then(() => {
     codexHome,
     arkCodexHome,
     env: () => cleanEnv(process.env),
+    openrouter,
     startClaude: startClaudeSession,
     startCodex: startCodexSession,
     claudeLimited: () => claudeLimited(usage.get().agents.find((a) => a.id === 'claude'), Date.now() / 1000),
@@ -162,7 +165,7 @@ app.whenReady().then(() => {
     const p = store.projects().find((x) => x.id === t.projectId);
     return p && t.build && !t.build.removed ? threadGitLines(await threadGit(p.dir, t.build.worktree, t.build.branch)) : undefined;
   };
-  const conductor = new Conductor({ store, catalog, head: () => readHead(userData), runner, workspace, handoffThreshold: (engine) => readHandoffThresholds(userData)[engine], contextMode: () => readContextMode(userData), worktrees: join(userData, 'worktrees'), windows: (e) => usage.get().agents.find((a) => a.id === e), gitState });
+  const conductor = new Conductor({ store, catalog, head: () => readHead(userData), runner, workspace, handoffThreshold: (engine) => engine === 'openrouter' ? 100 : readHandoffThresholds(userData)[engine], contextMode: () => readContextMode(userData), worktrees: join(userData, 'worktrees'), windows: (e) => usage.get().agents.find((a) => a.id === e), gitState });
   const win = createWindow(userData);
   conductor.onUpdate((u) => {
     if (!win.isDestroyed()) win.webContents.send('threads:update', u);
@@ -177,6 +180,7 @@ app.whenReady().then(() => {
   });
   // Handlers are registered synchronously, before the page can call them; the paths resolve in the background.
   registerIpc({
+    openrouter,
     win,
     usage,
     history,

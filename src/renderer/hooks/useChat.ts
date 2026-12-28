@@ -27,10 +27,10 @@ export function useChat() {
   }, []);
 
   /** Rejects with a readable message when the chat cannot start. */
-  const start = useCallback(async (agentId: string, projectDir: string, mode?: PermissionMode) => {
+  const start = useCallback(async (agentId: string, projectDir: string | null, mode?: PermissionMode, openRouterModel?: string) => {
     setStarting(true);
     try {
-      const s = await window.ark.chat.start(agentId, projectDir, mode);
+      const s = await window.ark.chat.start(agentId, projectDir, mode, openRouterModel);
       if (!mounted.current) {
         // the user left while the engine was starting: nobody owns this session
         void window.ark.chat.stop(s.chatId).catch(() => {});
