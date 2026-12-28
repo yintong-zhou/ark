@@ -86,8 +86,12 @@ test('does not trust display text, missing metadata, external cwd or requested g
   expect(decideApproval({ engine: 'codex', tool: 'file change', input: { grantRoot: root }, cwd: root }, root, true).allow).toBe(false);
 });
 
-test('only approves guarded edits in the worktree, excluding engine/security settings', () => {
-  const edit = (file_path: string) => ({ engine: 'claude' as const, tool: 'Edit', input: { file_path }, cwd: root });
+test('OpenRouter cannot auto-approve a command even with project code consent', () => {
+  expect(decideApproval({ ...command('npm test'), engine: 'openrouter' }, root, true).allow).toBe(false);
+});
+
+test.each(['claude', 'openrouter'] as const)('%s only approves guarded edits in the worktree, excluding engine/security settings', (engine) => {
+  const edit = (file_path: string) => ({ engine, tool: 'Edit', input: { file_path }, cwd: root });
   expect(decideApproval(edit(join(root, 'src', 'new.ts')), root, false).allow).toBe(true);
   expect(decideApproval(edit(join(tmpdir(), 'outside.txt')), root, true).allow).toBe(false);
   expect(decideApproval(edit(join(root, '.git', 'config')), root, true).allow).toBe(false);
@@ -95,9 +99,9 @@ test('only approves guarded edits in the worktree, excluding engine/security set
   expect(decideApproval(edit(join(root, '.env')), root, true).allow).toBe(false);
   expect(decideApproval(edit(join(root, '.claude. ', 'settings.json')), root, true).allow).toBe(false);
   // Other spellings of a protected folder: 8.3 short names, NTFS streams, and a link inside the worktree.
-  mkdirSync(join(root, '.claude'));
+  mkdirSync(join(root, '.claude'), { recursive: true });
   expect(decideApproval(edit(join(root, 'CLAUDE~1', 'settings.json')), root, true).allow).toBe(false);
   expect(decideApproval(edit(join(root, '.env::$DATA')), root, true).allow).toBe(false);
-  symlinkSync(join(root, '.claude'), join(root, 'alias'), 'junction');
-  expect(decideApproval(edit(join(root, 'alias', 'settings.json')), root, true).allow).toBe(false);
+  symlinkSync(join(root, '.claude'), join(root, engine), 'junction');
+  expect(decideApproval(edit(join(root, engine, 'settings.json')), root, true).allow).toBe(false);
 });

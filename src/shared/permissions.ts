@@ -25,4 +25,4 @@ export const PERMISSION_DETAIL: Record<PermissionMode, string> = {
   full: "Builders' tools run without approval prompts, including writes outside the worktree and network access.",
 };
 /** Main-process metadata, never reconstructed from a user-facing description. */
-export type ApprovalRequest = { engine: 'claude' | 'codex'; tool: string; input: Record<string, unknown>; cwd: string };
+export type ApprovalRequest = { engine: 'claude' | 'codex' | 'openrouter'; tool: string; input: Record<string, unknown>; cwd: string };

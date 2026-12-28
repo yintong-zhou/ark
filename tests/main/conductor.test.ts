@@ -13,7 +13,7 @@ import { IT_SERVICES_AGENTS } from '../../src/main/services/it-services';
 import { Conductor } from '../../src/main/services/threads/conductor';
 import { ThreadStore } from '../../src/main/services/threads/store';
 import { NOTES } from '../../src/main/services/threads/protocol';
-import { branchName, type CheckResult } from '../../src/main/services/threads/workspace';
+import { branchName, type CheckResult, type Install } from '../../src/main/services/threads/workspace';
 
 type Reply = string | Error | { text: string; tokens: TokenCount; contextWindow: number; contextUsed?: number };
 
@@ -124,6 +124,10 @@ function fakeWorkspace() {
     projectChecks: () => w.checks,
     // As the real one types them: a root script is `npm run <s>`, and test is also `npm test`.
     checkCommands: () => w.checks.flatMap((s) => (/^\w+$/.test(s) ? [`npm run ${s}`, ...(s === 'test' ? ['npm test'] : [])] : [s])),
+    installsResult: [] as Install[],
+    installs: () => w.installsResult,
+    ignoresModules: true,
+    ignored: async (dir: string, path: string) => (w.calls.push(['ignored', dir, path]), w.ignoresModules),
     // 'abort': resolves only 50 ms after its signal aborts; 'never': never resolves.
     hold: undefined as 'abort' | 'never' | undefined,
     signal: undefined as AbortSignal | undefined,
@@ -2906,4 +2910,125 @@ test('reports thread skill warnings as visible notes', async () => {
   await tick();
   expect(runner.turns.filter((x) => x.agent === MANAGER)).toHaveLength(2);
   expect(notes(t.id).filter((n) => n === 'Head of Staff: i-have-adhd unavailable: not installed')).toHaveLength(1);
+});
+
+const CI: Install = { dir: '', command: 'npm ci', adds: [] };
+const NEW: Install = { dir: 'web', command: 'npm --prefix web install', adds: ['left-pad@1'] };
+/** The builder runs on OpenRouter, without a shell, in a worktree whose checks need an install. */
+async function remoteBuild(install: Install = CI, mode: 'ask' | 'auto' | 'full' = 'auto', plan?: string, requirements?: import('@shared/execution').RequirementInput[]) {
+  agents = agents.map((a) => (a.id === 'developer' ? { ...a, engine: { kind: 'model', engine: 'openrouter', model: 'vendor/test' } } : a));
+  ws.checks = ['test'];
+  ws.installsResult = [install];
+  const { id } = await planned(plan, undefined, requirements);
+  if (mode !== 'ask') await c.setPermissionMode(id, mode);
+  runner.reply('developer', 'Built.');
+  await c.startDeveloper(id);
+  return id;
+}
+const scriptRuns = () => ws.calls.filter(([op]) => op === 'runChecks').map(([, , scripts]) => scripts);
+const installCard = (id: string) => store.messages(id).find((m) => m.kind === 'approval' && m.tool === NOTES.installTool && thread(id).approvals?.includes(m.seq));
+
+test('a builder without a shell: Ark installs the locked dependencies after consent, before the checks', async () => {
+  const id = await remoteBuild();
+  await until(() => !!pendingConsent(id));
+  expect(pendingConsent(id)).toMatchObject({ detail: expect.stringMatching(/npm run test, npm test.*Ark also runs npm ci.*asks again/) });
+  expect(scriptRuns()).toEqual([]);
+  await allowProjectCode(id);
+  await until(() => runner.turns.at(-1)?.agent === 'code-reviewer');
+  expect(scriptRuns()).toEqual([['npm ci'], ['test']]);
+  expect(installCard(id)).toBeUndefined();
+  expect(store.messages(id)).toContainEqual(expect.objectContaining({ kind: 'note', text: 'Installed dependencies: npm ci.' }));
+});
+
+test('a refused consent installs nothing', async () => {
+  const id = await remoteBuild();
+  await allowProjectCode(id, false);
+  await until(() => runner.turns.at(-1)?.agent === 'code-reviewer');
+  expect(scriptRuns()).toEqual([]);
+});
+
+test('new packages need their own card outside Full access, even after consent; the lock file is committed', async () => {
+  const id = await remoteBuild(NEW);
+  await allowProjectCode(id);
+  await until(() => !!installCard(id));
+  expect(installCard(id)).toMatchObject({ agent: 'developer', detail: expect.stringMatching(/npm --prefix web install[^]*- web: left-pad@1/) });
+  expect(scriptRuns()).toEqual([]);
+  c.answer(id, installCard(id)!.seq, true);
+  await until(() => runner.turns.at(-1)?.agent === 'code-reviewer');
+  expect(scriptRuns()).toEqual([['npm --prefix web install'], ['test']]);
+  expect(ws.calls).toContainEqual(['ignored', thread(id).build!.worktree, 'web/node_modules/x']);
+  expect(ws.calls).toContainEqual(['commitAll', thread(id).build!.worktree, 'ark: phase 1 - install dependencies']);
+});
+
+test('refused packages are not installed and the builder is told', async () => {
+  const id = await remoteBuild(NEW);
+  await allowProjectCode(id);
+  await until(() => !!installCard(id));
+  c.answer(id, installCard(id)!.seq, false);
+  await until(() => devTurns().length === 2);
+  expect(scriptRuns()).toEqual([]);
+  expect(devTurns()[1].text).toContain('The user did not allow this install');
+});
+
+test('Full access installs new packages with no card', async () => {
+  const id = await remoteBuild(NEW, 'full');
+  await until(() => runner.turns.at(-1)?.agent === 'code-reviewer');
+  expect(store.messages(id).filter((m) => m.kind === 'approval')).toEqual([]);
+  expect(scriptRuns()).toEqual([['npm --prefix web install'], ['test']]);
+});
+
+test.each([
+  ['a package npm cannot resolve', () => { ws.results = [[{ script: NEW.command!, ok: false, tail: 'npm error code ERESOLVE' }]]; }, [[NEW.command]], 'ERESOLVE'],
+  ['node_modules in Git', () => { ws.ignoresModules = false; }, [], 'does not ignore web/node_modules'],
+] as const)('%s goes back to the builder without running the checks', async (_, arrange, runs, reason) => {
+  arrange();
+  await remoteBuild(NEW, 'full');
+  await until(() => devTurns().length === 2);
+  expect(scriptRuns().slice(0, runs.length + 1)).toEqual(runs);
+  expect(devTurns()[1].text).toContain(reason);
+});
+
+test.each([
+  ['a failed npm ci', CI, 'npm error code EUSAGE', 'npm ci failed'],
+  ['an unreachable registry', NEW, 'npm error code ENOTFOUND', 'npm --prefix web install failed'],
+  ['another package manager', { dir: 'web', adds: [] }, '', "with the project's package manager"],
+] as const)('%s blocks the build with no other paid turn, and resuming retries the install', async (_, install, tail, reason) => {
+  if (tail) ws.results = [[{ script: (install as Install).command!, ok: false, tail }]];
+  const id = await remoteBuild(install as Install, 'full', PLAN, [{ ...buildProof, id: 'test', check: 'test' }]);
+  await until(() => thread(id).status === 'waiting');
+  expect(devTurns()).toHaveLength(1);
+  expect(thread(id).build!.execution).toMatchObject({ outcome: 'partial', blocker: { reason: expect.stringContaining(reason) } });
+  if (tail) expect(store.messages(id)).toContainEqual(expect.objectContaining({ kind: 'note', text: expect.stringContaining(tail) }));
+  ws.installsResult = [];
+  await c.execution(id, 'resume');
+  await until(() => runner.turns.at(-1)?.agent === 'code-reviewer');
+  expect(devTurns()).toHaveLength(1);
+  expect(scriptRuns().at(-1)).toEqual(['test']);
+});
+
+test('an OpenRouter reviewer is told what a cut diff hides, and so is the user', async () => {
+  agents = agents.map((a) => (a.id === 'code-reviewer' ? { ...a, engine: { kind: 'model', engine: 'openrouter', model: 'vendor/test' } } : a));
+  ws.diffText = 'x'.repeat(100_001);
+  const { id } = await planned();
+  runner.reply('developer', 'Built.');
+  runner.reply('code-reviewer', PASS);
+  await c.startDeveloper(id);
+  await until(() => runner.turns.at(-1)?.agent === 'security-reviewer');
+  const review = (agent: string) => runner.turns.find((x) => x.agent === agent)!.text;
+  expect(review('code-reviewer')).toContain('you cannot read the rest');
+  expect(review('security-reviewer')).toContain('read the changed files in');
+  expect(store.messages(id).filter((m) => m.kind === 'note' && m.text.includes('reviewed only the first 100,000 characters'))).toHaveLength(1);
+});
+
+test('a builder with a shell installs its own dependencies', async () => {
+  ws.checks = ['test'];
+  ws.installsResult = [CI];
+  const { id } = await planned();
+  runner.reply('developer', 'Built.');
+  await c.startDeveloper(id);
+  await until(() => !!pendingConsent(id));
+  expect(pendingConsent(id)).toMatchObject({ detail: expect.not.stringContaining('npm ci') });
+  await allowProjectCode(id);
+  await until(() => runner.turns.at(-1)?.agent === 'code-reviewer');
+  expect(scriptRuns()).toEqual([['test']]);
 });

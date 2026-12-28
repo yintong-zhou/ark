@@ -1,12 +1,15 @@
+import { isOpenRouterChatModel } from './openrouter';
 import { parse, stringify } from 'yaml';
 
 /** Agent catalog file format: Markdown with a YAML header, same shape as Claude Code agents. */
 
 export type Tier = 'light' | 'standard' | 'heavy';
-export type EngineId = 'claude' | 'codex';
+export type LocalEngine = 'claude' | 'codex';
+export type EngineId = LocalEngine | 'openrouter';
+export type InstalledEngines = Record<LocalEngine, boolean> & { openrouter?: boolean };
 export type EngineSetting =
   | { kind: 'auto' }
-  | { kind: 'engine'; engine: EngineId }
+  | { kind: 'engine'; engine: LocalEngine }
   | { kind: 'model'; engine: EngineId; model: string };
 export type Permissions = 'read-only' | 'build';
 export type AgentDef = {
@@ -34,7 +37,7 @@ export const AGENT_ID_RE = /^[a-z0-9_-]{1,64}$/;
 export const RESERVED_IDS: readonly string[] = ['head-of-staff'];
 export const AVATAR_RE = /^(face-(0[1-9]|1\d|2[0-4])|custom)$/;
 export function isLocked(a: Pick<AgentDef, 'engine' | 'lock'>): boolean {
-  return a.engine.kind === 'model' && a.lock !== false;
+  return a.engine.kind === 'model' && (a.engine.engine === 'openrouter' || a.lock !== false);
 }
 const SKILL_RE = /^[A-Za-z0-9][\w.-]*(:[A-Za-z0-9][\w.-]*)?$/;
 const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/;
@@ -67,12 +70,16 @@ export function splitFrontmatter(text: string): { data: Record<string, unknown>;
   return 'error' in fm ? undefined : fm;
 }
 
-/** `auto`, `claude`, `codex`, `claude:haiku|sonnet|opus`, `codex:<model>`. */
+/** `auto`, `claude`, `codex`, `claude:haiku|sonnet|opus`, `codex:<model>`, `openrouter:<provider>/<model>`. */
 export function parseEngineSetting(s: string): EngineSetting | undefined {
   if (s === 'auto') return { kind: 'auto' };
   if (s === 'claude' || s === 'codex') return { kind: 'engine', engine: s };
   const claude = /^claude:(haiku|sonnet|opus)$/.exec(s);
   if (claude) return { kind: 'model', engine: 'claude', model: claude[1] };
+  if (s.startsWith('openrouter:')) {
+    const model = s.slice('openrouter:'.length);
+    if (isOpenRouterChatModel(model)) return { kind: 'model', engine: 'openrouter', model };
+  }
   const codex = /^codex:([\w.-]+)$/.exec(s);
   if (codex) return { kind: 'model', engine: 'codex', model: codex[1] };
   return undefined;
@@ -88,10 +95,11 @@ export function formatEngineSetting(e: EngineSetting): string {
   if (e.kind === 'auto') return 'Auto';
   if (e.kind === 'engine') return e.engine === 'claude' ? 'Claude Code' : 'Codex';
   if (e.engine === 'claude') return `Claude ${e.model[0].toUpperCase()}${e.model.slice(1)}`;
+  if (e.engine === 'openrouter') return `OpenRouter ${e.model}`;
   return `Codex ${e.model}`;
 }
 
-export function modelOptions(installed: Record<EngineId, boolean>, codex: string[], current: EngineSetting): { value: string; label: string }[] {
+export function modelOptions(installed: InstalledEngines, codex: string[], current: EngineSetting): { value: string; label: string }[] {
   const options: EngineSetting[] = [{ kind: 'auto' }];
   if (installed.claude) for (const model of ['haiku', 'sonnet', 'opus']) options.push({ kind: 'model', engine: 'claude', model });
   if (installed.codex) for (const model of codex) options.push({ kind: 'model', engine: 'codex', model });
@@ -151,7 +159,7 @@ export function parseAgentFile(text: string, id: string): ParseResult {
   let engine: EngineSetting | undefined = { kind: 'auto' };
   if (data.engine != null) {
     engine = typeof data.engine === 'string' ? parseEngineSetting(data.engine) : undefined;
-    if (!engine) return fail('engine: must be auto, claude, codex, claude:haiku|sonnet|opus or codex:<model>');
+    if (!engine) return fail('engine: must be auto, claude, codex, claude:haiku|sonnet|opus, codex:<model> or openrouter:<provider>/<model>');
   } else if (data.model === 'haiku' || data.model === 'sonnet' || data.model === 'opus') {
     // Claude Code agent files name a model, not an engine
     engine = { kind: 'model', engine: 'claude', model: data.model };
@@ -196,6 +204,9 @@ export function validateAgent(a: unknown): ParseResult {
   if (typeof prompt !== 'string') return fail('prompt: must be text');
   if (!Array.isArray(skills)) return fail('skills: must be a list');
   if (!isObject(engine)) return fail('engine: must be an object');
+  if (engine.engine === 'openrouter' && (engine.kind !== 'model' || !isOpenRouterChatModel(engine.model))) {
+    return fail('Enter a chat model ID such as openai/gpt-4o-mini. Realtime, batch and online models are unavailable for chat.');
+  }
   const setting = parseEngineSetting(engineString(engine as EngineSetting));
   if (!setting) return fail('engine: invalid engine setting');
   try {

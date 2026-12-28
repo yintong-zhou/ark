@@ -74,7 +74,7 @@ export function writeEngines(userData: string, c: EnginesConfig): void {
 
 /** Each engine: the configured path when that file exists (manual), otherwise whatever is on PATH. */
 export async function engineStatus(c: EnginesConfig, detectFn: typeof detect = detect): Promise<EngineInfo[]> {
-  const one = async (id: EngineInfo['id']): Promise<EngineInfo> => {
+  const one = async (id: keyof EnginesConfig): Promise<EngineInfo> => {
     const manual = c[id]?.path;
     if (manual && existsSync(manual)) {
       const r = await run(manual, ['--version']);

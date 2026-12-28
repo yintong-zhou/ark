@@ -75,7 +75,7 @@ Without a block the floor goes back to the Head of Staff.
 
 ${WRITING('Raise what you cannot settle with the Head of Staff, and say which specialist could help.')}`;
 export const BUILDER_PROTOCOL = `# Working in an Ark thread
-You are the builder of this phase. You work in the thread's Git worktree, one plan phase at a time. Ark relays the reviewers' findings and the user's replies as [Ark] notes and messages. Do not commit: Ark commits. Run the permitted project checks for this phase before you finish.
+You are the builder of this phase. You work in the thread's Git worktree, one plan phase at a time. Ark relays the reviewers' findings and the user's replies as [Ark] notes and messages. Do not commit: Ark commits. If you have a shell, run the permitted project checks for this phase before you finish.
 End with a short report for the reviewers: what you changed, what evidence covers each requirement, the checks you ran and their result, the manual checks for the user, and what is left. A normal report needs no Ark block.
 When a requirement genuinely needs an independent diagnosis or notification, you may end with a fenced code block tagged ark containing this JSON object: {"delegate":{"agent":"<team-username>","mode":"consult","task":"<question with the constraint, evidence and hypothesis to check>","requirements":["<requirement-id>"]}}. Use mode "notify" for a concise handoff that needs no diagnosis. The target must be an approved teammate other than yourself. Delegation preserves current permissions, remaining attempts, evidence and denials.
 
@@ -125,14 +125,16 @@ export const NOTES = {
   worktreeDirty: (paths: string[]) =>
     `The worktree has changes that are not part of this build (${paths.slice(0, 5).join(', ')}${paths.length > 5 ? ` and ${paths.length - 5} more` : ''}). Commit or discard them in Git first, so Ark's automatic commits hold only the build's work.`,
   /** `denied`: the thread may not run project code (not Full, not allowed), so Ark runs none of the checks. */
-  develop: (o: { plan: string; index: number; total: number; phase: string; done: string[]; branch: string; worktree: string; setup: string[]; checks: string[]; denied?: boolean; requirements?: RequirementInput[] }) =>
+  develop: (o: { plan: string; index: number; total: number; phase: string; done: string[]; branch: string; worktree: string; setup: string[]; checks: string[]; denied?: boolean; filesOnly?: boolean; requirements?: RequirementInput[] }) =>
     `You start phase ${o.index + 1}/${o.total}. Plan file: ${o.plan}. Worktree: ${o.worktree}. Branch: ${o.branch}.\n` +
     (o.done.length ? `Earlier phases:\n${o.done.map((d) => `- ${d}`).join('\n')}\n` : '') +
     `This phase:\n${o.phase}\n` +
     requirementNotes(o.requirements) +
-    (o.denied ? '' : o.setup.map((h) => `${h}\n`).join('')) +
+    (o.denied || o.filesOnly ? '' : o.setup.map((h) => `${h}\n`).join('')) +
     (o.denied
       ? `${DEVELOP_DENIED}\n`
+      : o.filesOnly && o.checks.length
+      ? `Ark runs the permitted checks after your turn (${o.checks.join(', ')}). You have file tools only. To add a dependency, edit package.json: Ark installs it and updates the lock file.\n`
       : o.checks.length
       ? `Ark runs these checks after your turn, from the worktree root: ${o.checks.map((c) => (/^\w+$/.test(c) ? `npm run ${c}` : c)).join(', ')}. Run them yourself first, with exactly these commands, and fix what fails.\n`
       : 'Ark has no project checks available for this phase. Report which requirements still need check evidence.\n') +
@@ -143,14 +145,21 @@ export const NOTES = {
   // Project code consent: the approval card's tool and detail ("Developer wants to use this repository's code"), and the
   // checks note after a denial. The copy must say the repository's code runs with the user's permissions.
   consentTool: "this repository's code",
-  consent: (commands: string[]) =>
-    `Ark will run this repository's checks (${commands.join(', ')}) on your computer with your permissions, after each builder turn, for the rest of this thread. The builder can change what they run. Allow also lets the Claude builder run these commands without another card. Allow only if you would run this code yourself.`,
+  /** `installs`: a builder has no shell, so Ark installs for it. */
+  consent: (commands: string[], installs = false) =>
+    `Ark will run this repository's checks (${commands.join(', ')}) on your computer with your permissions, after each builder turn, for the rest of this thread. The builder can change what they run.${installs ? ' An OpenRouter builder has no shell, so Ark also runs npm ci when dependencies are missing. Ark asks again before it installs new ones.' : ''} Allow also lets the Claude builder run these commands without another card. Allow only if you would run this code yourself.`,
+  installTool: 'new npm packages',
+  installCard: (commands: string[], adds: string[]) =>
+    `Ark would run ${commands.join(' and ')} in the build worktree, because the builder changed the dependencies${adds.length ? `:\n${adds.map((a) => `- ${a}`).join('\n')}` : '.'}\n` +
+    'Packages can run their own install scripts on your computer. Deny sends the phase back to the builder.',
+  installDenied: 'The user did not allow this install. Restore the dependencies in package.json, or report that the phase needs them.',
+  partialReview: (name: string) => `${name} has no file access and reviewed only the first ${DIFF_MAX.toLocaleString('en-US')} characters of the diff. Check the rest yourself.`,
   checksDenied: 'Checks not run: you did not allow project code in this thread.',
   developDenied: DEVELOP_DENIED,
   fix: 'The reviewers asked for changes (their findings are above). Fix them; Ark re-runs the checks and the reviews.',
   userFix: 'The user replied (above). Continue the phase.',
   /** A fresh reviewer reads no transcript: the user's requests and the builder's report come with the phase and its diff. */
-  review: (o: { kind: 'code' | 'security'; phase: string; diff: string; worktree: string; requests?: string[]; requestsIncomplete?: boolean; outcome?: string; requirements?: RequirementInput[]; denied?: boolean }) =>
+  review: (o: { kind: 'code' | 'security'; phase: string; diff: string; worktree: string; requests?: string[]; requestsIncomplete?: boolean; outcome?: string; requirements?: RequirementInput[]; denied?: boolean; noFiles?: boolean }) =>
     `Do a ${o.kind} review of this phase.\n` +
     (o.requests?.length ? `The user's requests, oldest first:\n${o.requests.map((r) => `- ${cut(r, REQUEST_MAX)}`).join('\n')}\n` : '') +
     (o.requestsIncomplete ? 'Some user requests were omitted or truncated to fit the review context. Do not approve without the complete requirements: report this as a finding and ask the Head of Staff for them.\n' : '') +
@@ -160,7 +169,7 @@ export const NOTES = {
     (o.outcome ? `The builder's report:\n${cut(o.outcome, OUTCOME_MAX)}\n` : '') +
     'Diff:\n' +
     (o.diff === '' ? '(no changes in this phase)' : o.diff.slice(0, DIFF_MAX)) +
-    (o.diff.length > DIFF_MAX ? `\nThe diff was cut at ${DIFF_MAX} characters: read the changed files in ${o.worktree}.` : ''),
+    (o.diff.length > DIFF_MAX ? `\nThe diff was cut at ${DIFF_MAX} characters: ${o.noFiles ? 'you cannot read the rest, so name what you did not review' : `read the changed files in ${o.worktree}`}.` : ''),
   blocked: (o: { phase: string; points: string[] }) =>
     `Phase "${o.phase}" is blocked after 2 rounds. Open points:\n${o.points.map((p) => `- ${p}`).join('\n')}\nDescribe what is verified and what is missing. If progress requires a specific user decision, ask it with one ask block and explain what the answer would unblock.`,
   summary: (o: { branch: string; phases: { title: string; notes: number; commit?: string }[]; tokens: string[]; quality?: string[]; windows: string[]; git?: string[] }) =>

@@ -11,6 +11,8 @@ import type { ShellOption } from '@shared/terminal';
 import type { Reaction } from '@shared/thread';
 import type { SkillInfo } from '@shared/types';
 import type { AgentRunner } from '../services/agent-runner';
+import { isOpenRouterChatModel } from '@shared/openrouter';
+import type { OpenRouterClient } from '../services/openrouter/client';
 import { type Avatars, IMAGE_MAX, imageOf } from '../services/avatars';
 import { adoptReadyTeam, assignAgent } from '@shared/agent-teams';
 import { AgentTeamsStore } from '../services/agent-teams';
@@ -41,6 +43,7 @@ import type { ThreadStore } from '../services/threads/store';
 import type { UsageService } from '../services/usage';
 
 type Deps = {
+  openrouter: OpenRouterClient;
   win: BrowserWindow;
   usage: UsageService;
   history: HistoryStore;
@@ -147,7 +150,7 @@ function projectDir(v: unknown): string {
   return v;
 }
 
-export function registerIpc({ win, usage, history, statusline, userData, catalog, avatars, codexModels, runner, store, conductor, skills, claudeConfigDir, tempDir }: Deps): void {
+export function registerIpc({ win, usage, history, statusline, userData, catalog, avatars, codexModels, runner, store, conductor, skills, claudeConfigDir, tempDir, openrouter }: Deps): void {
   const agentTeams = new AgentTeamsStore(join(userData, 'agent-teams.json'));
   // Only Ark's own window may call in; payloads are validated per channel.
   const handle = (channel: string, fn: (...args: unknown[]) => unknown) =>
@@ -296,7 +299,14 @@ export function registerIpc({ win, usage, history, statusline, userData, catalog
     if (typeof name !== 'string') throw new Error('Bad skill name');
     await shell.trashItem(arkSkillDir(name, arkSkills));
   });
-  handle('engines:status', () => engineStatus(readEngines(userData)));
+  handle('openrouter:configured', () => openrouter.configured());
+  handle('openrouter:connect', (key) => openrouter.connect(key));
+  handle('openrouter:disconnect', () => openrouter.disconnect());
+  handle('openrouter:models', () => openrouter.models());
+  handle('engines:status', async () => [
+    ...await engineStatus(readEngines(userData)),
+    { id: 'openrouter', installed: openrouter.configured(), manual: true },
+  ]);
   handle('engines:codex-models', () => codexModels());
   handle('engines:save', (c) => writeEngines(userData, mergeEngines(readEngines(userData), validateEngines(c))));
 
@@ -322,9 +332,12 @@ export function registerIpc({ win, usage, history, statusline, userData, catalog
     terms?.killAll(); // the page that showed them is gone
     views.destroyAll();
   });
-  handle('chat:start', async (id, dir, mode) => {
-    const started = await runner.start(agentId(id), projectDir(dir), mode === undefined ? 'full' : permissionMode(mode));
-    chats.set(started.chatId, projectDir(dir));
+  handle('chat:start', async (id, dir, mode, openRouterModel) => {
+    if (openRouterModel !== undefined && !isOpenRouterChatModel(openRouterModel)) throw new Error('Invalid OpenRouter chat model.');
+    const folder = openRouterModel ? '' : projectDir(dir);
+    const started = await runner.start(agentId(id), folder, mode === undefined ? 'full' : permissionMode(mode), openRouterModel);
+    // Keep ownership for cleanup, but never grant a remote chat a file root.
+    chats.set(started.chatId, started.engine === 'openrouter' ? '' : folder);
     return started;
   });
   handle('chat:read-file', (id, rel) => readChatFile(chats, chatId(id), rel));

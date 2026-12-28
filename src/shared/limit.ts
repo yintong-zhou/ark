@@ -16,11 +16,12 @@ export function fullestWindow(ws: (UsageWindow | undefined)[], nowSec = Date.now
 /** Effort levels each engine accepts for a session. */
 // ponytail: fixed lists; read Codex's per-model supportedReasoningEfforts if a model rejects one of these.
 export const EFFORTS: Record<EngineId, readonly string[]> = {
+  openrouter: [],
   claude: ['low', 'medium', 'high', 'xhigh', 'max'],
   codex: ['low', 'medium', 'high', 'xhigh'],
 };
 
-export const ENGINE_LABEL: Record<EngineId, string> = { claude: 'Claude Code', codex: 'Codex' };
+export const ENGINE_LABEL: Record<EngineId, string> = { claude: 'Claude Code', codex: 'Codex', openrouter: 'OpenRouter' };
 
 /** A turn the account's usage window refused: the thread offers another engine or model instead of a plain failure. */
 export class LimitError extends Error {

@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { EngineId } from '@shared/agent-file';
+import type { LocalEngine } from '@shared/agent-file';
 import type { ContextMode, ThemeMode, ViewMode } from '@shared/types';
 import { checkHeadSettings, headWith } from './head-of-staff';
 
@@ -27,13 +27,13 @@ export function readHead(userData: string) {
 export function writeHead(userData: string, v: unknown): void {
   write(userData, { ...read(userData), headOfStaff: checkHeadSettings(v) });
 }
-export function readHandoffThresholds(userData: string): Record<EngineId, number> {
+export function readHandoffThresholds(userData: string): Record<LocalEngine, number> {
   const raw = read(userData).handoffThresholds;
   const values = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
-  const get = (id: EngineId) => typeof values[id] === 'number' && Number.isInteger(values[id]) && values[id] >= 1 && values[id] <= 100 ? values[id] : 40;
+  const get = (id: LocalEngine) => typeof values[id] === 'number' && Number.isInteger(values[id]) && values[id] >= 1 && values[id] <= 100 ? values[id] : 40;
   return { claude: get('claude'), codex: get('codex') };
 }
-export function writeHandoffThreshold(userData: string, engine: EngineId, percent: number): void {
+export function writeHandoffThreshold(userData: string, engine: LocalEngine, percent: number): void {
   if ((engine !== 'claude' && engine !== 'codex') || !Number.isInteger(percent) || percent < 1 || percent > 100) throw new Error('invalid handoff threshold');
   write(userData, { ...read(userData), handoffThresholds: { ...readHandoffThresholds(userData), [engine]: percent } });
 }

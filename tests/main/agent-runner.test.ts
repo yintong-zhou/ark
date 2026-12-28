@@ -101,6 +101,37 @@ function setup(o: { limited?: boolean; claude?: boolean; codex?: boolean; skills
 
 const sessionsDir = () => join(root, 'tmp', 'ark', 'sessions');
 
+test('a chat override never mutates the catalog agent or falls back to a local engine', async () => {
+  const t = setup();
+  t.deps.openrouter = { configured: () => true, key: () => 'sk-or-fake' };
+  const chat = await t.runner.start('tester', '', 'ask', 'vendor/custom:free');
+  expect(chat).toMatchObject({ engine: 'openrouter', model: 'vendor/custom:free' });
+  expect(t.agent.engine).toEqual({ kind: 'auto' });
+  t.runner.stop(chat.chatId);
+  await expect(t.runner.start('tester', '', 'ask', 'bad id')).rejects.toThrow('Unsupported');
+  expect(t.claudeCalls).toHaveLength(0);
+  expect(t.codexCalls).toHaveLength(0);
+});
+
+test('OpenRouter runs without a local CLI or skills and refuses writes outside an assigned phase even with full access', async () => {
+  const engine = { kind: 'model', engine: 'openrouter', model: 'vendor/manual' } as const;
+  const t = setup({ agent: agent({ engine }) });
+  await expect(t.runner.start('tester', project)).rejects.toThrow('Connect OpenRouter');
+  t.deps.openrouter = { configured: () => true, key: () => 'sk-or-fake' };
+  t.deps.engines = vi.fn().mockRejectedValue(new Error('No CLI'));
+  t.deps.skills = vi.fn(() => []);
+  const started = await t.runner.start('tester', project);
+  expect(started).toMatchObject({ engine: 'openrouter', model: engine.model });
+  expect(t.deps.skills).not.toHaveBeenCalled();
+  expect(t.deps.engines).not.toHaveBeenCalled();
+  t.runner.stop(started.chatId);
+  await expect(t.runner.startAgent(t.agent, project, 'build', 'full')).rejects.toThrow('cannot change files');
+  const builder = { ...t.agent, permissions: 'build', threadRole: 'builder' } as const;
+  const scope = { worktrees: join(root, 'worktrees'), threadId: '0123abcd', branch: 'ark/test-0123abcd' };
+  await expect(t.runner.startAgent(builder, project, 'build', 'full', undefined, false, undefined, [], scope)).rejects.toThrow('assigned Ark worktree');
+  await expect(t.runner.startAgent({ ...builder, threadRole: 'reviewer' }, project, 'build', 'full', undefined, false, undefined, [], scope)).rejects.toThrow('cannot change files');
+});
+
 test('a thread Auto preference starts the actual Codex engine', async () => {
   const t = setup();
   const started = await t.runner.startAgent(t.agent, project, 'read-only', 'auto', 'codex');

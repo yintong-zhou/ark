@@ -1,5 +1,5 @@
 import type { ActivityAction, ThreadActivity } from './activity';
-import type { AgentDef, EngineId, EngineSetting, Tier } from './agent-file';
+import type { AgentDef, EngineId, EngineSetting, LocalEngine, Tier } from './agent-file';
 import type { PromptBrief } from './agent-draft';
 import type { AgentTeams } from './agent-teams';
 import type { ImageInput, Upload } from './attachments';
@@ -83,6 +83,12 @@ export type HistoryDay = {
 
 /** The only API the sandboxed renderer can reach (exposed by the preload as window.ark). */
 export interface ArkApi {
+  openrouter: {
+    configured(): Promise<boolean>;
+    connect(key: string): Promise<void>;
+    disconnect(): Promise<void>;
+    models(): Promise<import('./openrouter').OpenRouterModelInfo[]>;
+  };
   window: {
     onConfirmUnload(cb: () => void): () => void;
     confirmUnloadResult(answer: boolean): void;
@@ -98,7 +104,7 @@ export interface ArkApi {
     connect(): Promise<StatuslineStatus>;
     disconnect(): Promise<StatuslineStatus>;
   };
-  settings: { getTheme(): Promise<ThemeMode>; setTheme(t: ThemeMode): Promise<void>; titleBar(light: boolean): Promise<void>; getView(): Promise<ViewMode>; setView(v: ViewMode): Promise<void>; getHandoffThresholds(): Promise<Record<EngineId, number>>; setHandoffThreshold(engine: EngineId, percent: number): Promise<void>; getContextMode(): Promise<ContextMode>; setContextMode(m: ContextMode): Promise<void> };
+  settings: { getTheme(): Promise<ThemeMode>; setTheme(t: ThemeMode): Promise<void>; titleBar(light: boolean): Promise<void>; getView(): Promise<ViewMode>; setView(v: ViewMode): Promise<void>; getHandoffThresholds(): Promise<Record<LocalEngine, number>>; setHandoffThreshold(engine: LocalEngine, percent: number): Promise<void>; getContextMode(): Promise<ContextMode>; setContextMode(m: ContextMode): Promise<void> };
   catalog: {
     list(): Promise<CatalogList>;
     teams(): Promise<TeamInfo[]>;
@@ -128,7 +134,7 @@ export interface ArkApi {
   engines: { status(): Promise<EngineInfo[]>; codexModels(): Promise<string[]>; save(c: EnginesConfig): Promise<void> };
   chat: {
     pickFolder(): Promise<string | null>;
-    start(agentId: string, projectDir: string, mode?: PermissionMode): Promise<ChatStarted>;
+    start(agentId: string, projectDir: string | null, mode?: PermissionMode, openRouterModel?: string): Promise<ChatStarted>;
     send(chatId: string, text: string): Promise<void>;
     readFile(chatId: string, rel: string): Promise<import('./files').ReadResult>;
     stop(chatId: string): Promise<void>;
@@ -257,7 +263,7 @@ export interface ArkApi {
   };
 }
 
-export type TokenCount = { input: number; cached: number; output: number };
+export type TokenCount = { input: number; cached: number; output: number; costUsd?: number };
 
 /**
  * What one finished agent turn returns to its caller. tokens is the turn's total use (for display);
@@ -271,7 +277,7 @@ export type ChatEvent =
   | { type: 'turn'; model: string; tokens: TokenCount; contextWindow?: number; contextUsed?: number }
   | { type: 'approval'; id: string; tool: string; detail: string; request?: import('./permissions').ApprovalRequest }
   | { type: 'activity'; action: ActivityAction } // transient: what the engine is doing, a category only
-  | { type: 'limits'; engine: EngineId; windows: UsageWindow[] }
+  | { type: 'limits'; engine: LocalEngine; windows: UsageWindow[] }
   | { type: 'error'; kind: 'isolation' | 'engine' | 'exit'; detail: string }
   // the account's 5-hour or weekly window refused the turn; window is the one that did, when the engine said
   | { type: 'error'; kind: 'limit'; engine: EngineId; detail: string; window?: UsageWindow };

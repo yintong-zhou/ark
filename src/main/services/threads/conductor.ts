@@ -28,7 +28,7 @@ import { moveWindows } from '@shared/usage-math';
 import type { AgentRunner } from '../agent-runner';
 import type { Catalog } from '../catalog';
 import { afterBuildUser, afterChecks, afterManager, afterReview, openPoints, phaseLevel, startBuild, withPhase, type BuildStep } from './build-rules';
-import { formatForAgent, NOTES, parsePhases, parseReply, REQUEST_MAX, withProtocol, type ThreadRole } from './protocol';
+import { DIFF_MAX, formatForAgent, NOTES, parsePhases, parseReply, REQUEST_MAX, withProtocol, type ThreadRole } from './protocol';
 import { afterReply, afterUser, approveTeam, mentionOf, needsHandoff, type Step } from './rules';
 import type { ThreadStore } from './store';
 import { branchName, setupHints, type CheckResult, type Workspace } from './workspace';
@@ -78,6 +78,8 @@ type Spoken = { t: Thread; chatId: string; body: string; control?: Control; erro
 
 const TITLE_MAX = 60;
 const REVIEW_REQUEST_BUDGET = 40_000;
+/** npm failures that no change to package.json can fix. */
+const INSTALL_ENVIRONMENT = /\b(?:ENOTFOUND|ECONN[A-Z]+|EAI_AGAIN|ETIMEDOUT|EPERM|EACCES|E401|E403|E429|E5\d\d)\b|^(?:timed out|output over)/;
 
 export class Conductor {
   private readonly listeners = new Set<(u: ThreadUpdate) => void>();
@@ -688,6 +690,13 @@ export class Conductor {
           if (c !== chatId) continue;
           const t = this.thread(threadId);
           const mode = agentModeOf(t, agent);
+          if (e.request?.engine === 'openrouter' &&
+              (t.phase !== 'build' || t.status !== 'running' || t.speaking !== agent || !t.build || t.build.removed ||
+               t.build.phases[t.build.current]?.builder !== agent || t.build.worktree !== e.request.cwd ||
+               this.def(agent)?.permissions !== 'build')) {
+            this.deps.runner.answer(chatId, e.id, false);
+            return;
+          }
           const command = e.request?.input.command;
           const file = e.request?.input.file_path;
           const target = typeof command === 'string' ? command.trim().replace(/^npm\.cmd /i, 'npm ') :
@@ -756,7 +765,7 @@ export class Conductor {
   /** Shows the project code card; resolves with the answer, or undefined when the card is dropped (pause, quit...). */
   private askProjectCode(t: Thread, commands: string[]): Promise<boolean | undefined> {
     return new Promise((done) => {
-      const m = this.deps.store.append(t.id, { kind: 'approval', agent: t.build?.phases[t.build.current]?.builder ?? MANAGER, tool: NOTES.consentTool, detail: NOTES.consent(commands) });
+      const m = this.deps.store.append(t.id, { kind: 'approval', agent: t.build?.phases[t.build.current]?.builder ?? MANAGER, tool: NOTES.consentTool, detail: NOTES.consent(commands, commands.some((cmd) => cmd.startsWith('npm ')) && !!t.roles?.builders.some((b) => this.onOpenRouter(t, b))) });
       this.setApprovals(t.id, (a) => [...a, m.seq], [m]);
       this.consent.set(t.id, { seq: m.seq, done });
     });
@@ -770,9 +779,10 @@ export class Conductor {
     });
   }
 
-  private askAlignment(t: Thread, changes: string[]): Promise<boolean | undefined> {
+  /** A card about one action of Ark's: the answer is not kept for later ones. */
+  private askOnce(t: Thread, agent: string, tool: string, detail: string): Promise<boolean | undefined> {
     return new Promise((done) => {
-      const m = this.deps.store.append(t.id, { kind: 'approval', agent: MANAGER, tool: NOTES.alignTool, detail: NOTES.alignCard(changes) });
+      const m = this.deps.store.append(t.id, { kind: 'approval', agent, tool, detail });
       this.setApprovals(t.id, (a) => [...a, m.seq], [m]);
       this.consent.set(t.id, { seq: m.seq, done, plain: true });
     });
@@ -958,7 +968,11 @@ export class Conductor {
       const pick = t.choices?.[agent];
       const choice = pick && !(job === 'builder' && mode !== 'full' && pick.engine === 'codex') ? pick : undefined;
       const preferred = chooseThreadEngine(agent, job, t.assignments ?? {}, { claude: this.deps.windows('claude'), codex: this.deps.windows('codex') }, mode, Date.now() / 1000);
-      const started = await runner.startAgent(withProtocol(atLevel(def, o.level), o.role ?? (agent === MANAGER ? 'head' : 'member'), mode), dir, o.build?.permissions, mode, preferred, this.projectCode(id, agent), choice, t.build?.execution?.excludedBuilds);
+      const scope = job === 'builder' && t.phase === 'build' && t.build && !t.build.removed &&
+        t.build.phases[t.build.current]?.builder === agent && t.build.worktree === dir
+        ? { worktrees: this.deps.worktrees, threadId: id, branch: t.build.branch } : undefined;
+      const started = await runner.startAgent(withProtocol(atLevel(def, o.level), o.role ?? (agent === MANAGER ? 'head' : 'member'), mode),
+        dir, o.build?.permissions, mode, preferred, this.projectCode(id, agent), choice, t.build?.execution?.excludedBuilds, scope);
       chatId = started.chatId;
       if (!live()) {
         this.stopChat(chatId); // paused while starting: the session was never registered
@@ -970,7 +984,7 @@ export class Conductor {
       const previous = t.assignments?.[agent];
       t = { ...t, assignments: { ...t.assignments, [agent]: { engine: started.engine, model: started.model } } };
       const changed = !previous || previous.engine !== started.engine || previous.model !== started.model;
-      const sessionNotes = changed ? [store.append(id, { kind: 'note', text: `${names[agent] ?? agent} runs on ${started.engine === 'codex' ? 'Codex' : 'Claude Code'} (${started.model}).` })] : [];
+      const sessionNotes = changed ? [store.append(id, { kind: 'note', text: `${names[agent] ?? agent} runs on ${ENGINE_LABEL[started.engine]} (${started.model}).` })] : [];
       // Once per thread: every fresh session (each review is one) repeats its warnings, and agents read every note.
       const said = new Set(store.messages(id).flatMap((m) => (m.kind === 'note' ? [m.text] : [])));
       for (const warning of started.skillWarnings ?? []) {
@@ -1322,7 +1336,7 @@ export class Conductor {
             const weakened = weakenedRequirements(execution, revised, excluded);
             if (weakened.length) {
               this.save(r.t, []);
-              const allowed = await this.askAlignment(r.t, weakened.map((w) => w.change));
+              const allowed = await this.askOnce(r.t, MANAGER, NOTES.alignTool, NOTES.alignCard(weakened.map((w) => w.change)));
               if (!live()) return;
               if (!allowed) {
                 // Deny: the approved version of each weakened requirement comes back; the rest of the update stays.
@@ -1362,7 +1376,8 @@ export class Conductor {
           const diff = await this.reviewDiff(t, gen, p.base!);
           if (!live()) return;
           t = this.thread(id);
-          turn(agent);
+          const noFiles = this.onOpenRouter(t, agent);
+          turn(agent, noFiles && diff.length > DIFF_MAX ? [store.append(id, { kind: 'note', text: NOTES.partialReview(names[agent] ?? agent) })] : []);
           this.dropSession(id, agent); // a fresh session per review
           // It reads no transcript: the user's requests (the first and the latest) and the builder's last report go in the lead.
           const all = store.messages(id);
@@ -1381,7 +1396,7 @@ export class Conductor {
           const r = await this.speak(t, agent, gen, {
             build: { cwd: b.worktree, lead: NOTES.review({ kind: step.who, phase: p.text, diff, worktree: b.worktree, requests, requestsIncomplete,
               requirements: execution?.requirements.filter((x) => x.phase <= b.current + 1 && x.status !== 'superseded'),
-              denied: !this.projectCode(id), ...(report?.kind === 'agent' && report.text && { outcome: report.text }) }) },
+              noFiles, denied: !this.projectCode(id), ...(report?.kind === 'agent' && report.text && { outcome: report.text }) }) },
             action: { kind: 'review', strategy: step.who + (step.retry ? ' review format correction' : ' review'), inputs: [String(p.rounds)] },
             note: step.retry,
             // The phase's size picks the level (a hard request reviews a normal phase one level up).
@@ -1507,10 +1522,11 @@ ${NOTES.userFix}` : NOTES.userFix;
           }] });
         }
         turn(builder);
-        const setup = setupHints(b.worktree);
+        const filesOnly = this.onOpenRouter(t, builder);
+        const setup = filesOnly ? [] : setupHints(b.worktree);
         const lead = NOTES.develop({
-          plan: b.plan, index: b.current, total: b.phases.length, phase: p.text,
-          done: b.phases.slice(0, b.current).map((q) => q.title), branch: b.branch, worktree: b.worktree, setup, checks: allowedChecks,
+          plan: filesOnly ? relative(b.worktree, b.plan).replaceAll('\\', '/') : b.plan, index: b.current, total: b.phases.length, phase: p.text,
+          done: b.phases.slice(0, b.current).map((q) => q.title), branch: b.branch, worktree: filesOnly ? '.' : b.worktree, filesOnly, setup, checks: allowedChecks,
           denied: !this.projectCode(id), requirements: phaseRequirements(t),
         });
         const r = await this.speak(t, builder, gen, {
@@ -1615,6 +1631,80 @@ ${NOTES.userFix}` : NOTES.userFix;
     }
   }
 
+  /** An OpenRouter agent has no shell, and no file access unless it builds. */
+  private onOpenRouter(t: Thread, agent: string | undefined): boolean {
+    const engine = agent && !t.choices?.[agent] ? this.def(agent)?.engine : undefined;
+    return engine?.kind === 'model' && engine.engine === 'openrouter';
+  }
+
+  /** Ark's own project commands, registered so that a pause or quit can stop them. */
+  private async runScripts(id: string, dir: string, scripts: string[]): Promise<CheckResult[]> {
+    const ac = new AbortController();
+    const done = this.deps.workspace.runChecks(dir, scripts, undefined, ac.signal);
+    const own = { ac, done };
+    this.checks.set(id, own);
+    try { return await done; }
+    finally { if (this.checks.get(id) === own) this.checks.delete(id); }
+  }
+
+  /**
+   * Installs what the checks need, for a builder without a shell. The user already allowed project code; new packages
+   * need their own card outside Full access, like a builder's own npm install. What the builder can fix goes back to it
+   * as a failed check; the rest blocks the build, so no paid turn is spent on it.
+   */
+  private async installDependencies(t: Thread, live: () => boolean): Promise<{ thread: Thread; failed: CheckResult[] } | undefined> {
+    const { workspace: ws, store } = this.deps;
+    const b = t.build!;
+    const { builder, commit } = b.phases[b.current];
+    const dir = b.worktree;
+    const needed = ws.installs(dir);
+    if (!needed.length) return { thread: t, failed: [] };
+    // Recorded as a verification: a blocked or paused install resumes here, not with another builder turn.
+    t = beginAction(t, { kind: 'verify', strategy: 'Install dependencies', inputs: [commit ?? '', ...needed.map((i) => i.command ?? i.dir)] });
+    this.save(t, []);
+    const sendBack = (script: string, tail: string) => ({ thread: endAction(t, 'failed', tail), failed: [{ script, ok: false, tail }] });
+    const block = (reason: string, notes: ThreadMessage[] = []): never => {
+      this.save(endAction(t, 'failed', reason), notes);
+      throw new ExecutionBlocked(reason);
+    };
+    const commands: string[] = [];
+    for (const { dir: sub, command } of needed) {
+      if (!command) return block(`Dependencies are missing in ${join(dir, sub)}. Ark installs only npm projects: install them there with the project's package manager.`);
+      if (b.execution?.denied.includes(fingerprint({ method: 'command', requirements: [], inputs: [command, dir] }))) {
+        return block(`You denied ${command} in this build. Install the dependencies in ${join(dir, sub)} yourself.`);
+      }
+      const modules = `${sub && sub + '/'}node_modules`;
+      if (!(await ws.ignored(dir, modules + '/x'))) return sendBack(command, `Not run: Git does not ignore ${modules}. Add node_modules/ to .gitignore.`);
+      commands.push(command);
+    }
+    const clean = !(await ws.changes(dir)).length;
+    if (!live()) return;
+    const changed = needed.filter((i) => i.command?.endsWith(' install'));
+    if (changed.length && agentModeOf(this.thread(t.id), builder!) !== 'full') {
+      const adds = changed.flatMap((i) => i.adds.map((dep) => (i.dir ? `${i.dir}: ${dep}` : dep)));
+      const allowed = await this.askOnce(t, builder!, NOTES.installTool, NOTES.installCard(changed.map((i) => i.command!), adds));
+      if (!live() || allowed === undefined) return;
+      if (!allowed) return sendBack(changed[0].command!, NOTES.installDenied);
+    }
+    this.arkActivity(t.id, 'preparing');
+    const results = await this.runScripts(t.id, dir, commands);
+    if (!live()) return;
+    // The lock file an install updates belongs to the phase. Changes that were there before are not Ark's to commit.
+    const sha = clean ? await ws.commitAll(dir, `ark: phase ${b.current + 1} - install dependencies`) : undefined;
+    if (!live()) return;
+    if (sha) t = withPhase(t, (p) => { p.commit = sha; }).thread;
+    const failed = results.filter((r) => !r.ok);
+    // npm ci only repeats the lock file, so its failure is never about the builder's change.
+    const outside = failed.find((r) => r.script.endsWith(' ci') || INSTALL_ENVIRONMENT.test(r.tail));
+    if (outside) {
+      return block(`${outside.script} failed. Check the network, the registry and npm's output above.`,
+        [store.append(t.id, { kind: 'note', text: `${outside.script} failed:\n${outside.tail}` })]);
+    }
+    t = endAction(t, failed.length ? 'failed' : 'succeeded', failed.map((r) => r.tail).join('\n') || undefined);
+    this.save(t, [store.append(t.id, { kind: 'note', text: failed.length ? `Could not install dependencies: ${failed.map((r) => r.script).join(', ')}.` : `Installed dependencies: ${commands.join(', ')}.` })]);
+    return { thread: t, failed };
+  }
+
   private async verifyBuild(t: Thread, live: () => boolean): Promise<{ thread: Thread; step: BuildStep; failed: string[] } | undefined> {
     const { workspace: ws, store } = this.deps;
     const { id } = t;
@@ -1624,19 +1714,20 @@ ${NOTES.userFix}` : NOTES.userFix;
     if (checks.length && !this.projectCode(id) && !this.thread(id).projectCode) await this.askProjectCode(t, ws.checkCommands(b.worktree).filter(allowed));
     if (!live()) return;
     const denied = checks.length > 0 && !this.projectCode(id);
+    let setup: CheckResult[] = [];
+    if (checks.length && !denied && this.onOpenRouter(t, b.phases[b.current].builder)) {
+      const done = await this.installDependencies(t, live);
+      if (!done || !live()) return;
+      ({ thread: t, failed: setup } = done);
+    }
     const before = b.execution?.requirements.length ? await cleanRevision(ws, b.worktree) : b.phases[b.current].commit ?? b.phases[b.current].base;
     if (!live()) return;
     t = beginAction(t, { kind: 'verify', strategy: 'Project checks', inputs: [before ?? '', ...checks] });
     this.save(t, []);
-    let results: CheckResult[] = [];
-    if (!denied) {
+    let results = setup; // without its dependencies every check would fail, and hide why
+    if (!denied && !setup.length) {
       if (checks.length) this.arkActivity(id, 'checks');
-      const ac = new AbortController();
-      const done = ws.runChecks(b.worktree, checks, undefined, ac.signal);
-      const own = { ac, done };
-      this.checks.set(id, own);
-      try { results = await done; }
-      finally { if (this.checks.get(id) === own) this.checks.delete(id); }
+      results = await this.runScripts(id, b.worktree, checks);
     }
     if (!live()) return;
     const after = b.execution?.requirements.length ? await cleanRevision(ws, b.worktree) : before;

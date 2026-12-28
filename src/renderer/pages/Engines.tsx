@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { EngineId } from '@shared/agent-file';
+import type { LocalEngine } from '@shared/agent-file';
 import type { EngineInfo, UsageState } from '@shared/types';
 import { AGENT_NAME } from '../agents';
 import { AgentTag } from '../components/AgentTag';
@@ -15,6 +15,7 @@ export function Engines({ state }: { state: UsageState | null }) {
   return (
     <Page title="Engines" meta={['The engines the agents run on']} narrow>
       <EngineRow engines={engines} state={state} reload={reload} />
+      <p className="text-meta text-muted">Connect OpenRouter in Settings &gt; Integrations. Choose the model for each agent in Catalog.</p>
       {error && <p role="alert" className="text-muted">{error}</p>}
     </Page>
   );
@@ -23,7 +24,7 @@ export function Engines({ state }: { state: UsageState | null }) {
 /** One line per engine, and a way to point Ark at an engine it did not find. */
 function EngineRow({ engines, state, reload }: { engines: EngineInfo[]; state: UsageState | null; reload: () => Promise<void> }) {
   const [adding, setAdding] = useState(false);
-  const [engine, setEngine] = useState<EngineId>('claude');
+  const [engine, setEngine] = useState<LocalEngine>('claude');
   const [path, setPath] = useState('');
   const [problem, setProblem] = useState<string>();
 
@@ -50,6 +51,7 @@ function EngineRow({ engines, state, reload }: { engines: EngineInfo[]; state: U
       </div>
       <ul className="flex flex-wrap gap-x-5 gap-y-1">
         {engines.map((e) => {
+          if (e.id === 'openrouter') return null;
           const plan = state?.agents.find((a) => a.id === e.id)?.account?.plan;
           return (
             <li key={e.id} className="flex items-center gap-1">
@@ -70,7 +72,7 @@ function EngineRow({ engines, state, reload }: { engines: EngineInfo[]; state: U
       </ul>
       {adding && (
         <div className="flex flex-wrap items-center gap-1">
-          <Select label="Engine" value={engine} onChange={(v) => setEngine(v as EngineId)} options={[{ value: 'claude', label: 'Claude Code' }, { value: 'codex', label: 'Codex' }]} />
+          <Select label="Engine" value={engine} onChange={(v) => setEngine(v as LocalEngine)} options={[{ value: 'claude', label: 'Claude Code' }, { value: 'codex', label: 'Codex' }]} />
           <input
             aria-label="Path"
             value={path}

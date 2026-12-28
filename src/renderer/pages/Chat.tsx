@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { documentLink } from '@shared/document-link';
 import type { ChatEntry } from '@shared/chat-log';
-import type { AgentDef } from '@shared/agent-file';
+import { formatEngineSetting, type AgentDef } from '@shared/agent-file';
+import { isOpenRouterChatModel } from '@shared/openrouter';
+import { ChatModel } from '../components/AgentFields';
+import { Select } from '../components/Select';
 import { AgentAvatar, Avatar } from '../components/Avatar';
 import { Composer } from '../components/Composer';
 import { shortModel } from '../components/glyphs';
@@ -22,16 +25,21 @@ export function ChatEmpty({ onNavigate }: { onNavigate: Navigate }) {
     <>
       <PaneHeader title="Chat" meta={['A private chat with one of your agents']} />
       <Empty title="Pick an agent" action={<button onClick={() => onNavigate({ name: 'agents' })} className={BUTTON}>Open the agent catalog</button>}>
-        Choose an agent in the list to talk to it in a project folder. Agents and ready teams are managed in Settings, under Agents.
+        Choose an agent, then use its saved model or select OpenRouter for this chat.
       </Empty>
     </>
   );
 }
 
-/** Chat with one catalog agent, in a project folder the user picks. */
+/** Only local engines require a project folder. A model override lasts for this chat. */
 export function Chat({ agentId }: { agentId: string }) {
   const { started, starting, state, start, send } = useChat();
   const [agent, setAgent] = useState<AgentDef>();
+  const [connected, setConnected] = useState(false);
+  const [override, setOverride] = useState<string>();
+  const saved = agent?.engine.kind === 'model' && agent.engine.engine === 'openrouter' ? agent.engine.model : undefined;
+  const model = override ?? saved;
+  const remote = model !== undefined;
   const [folder, setFolder] = useState<string | null>(null);
   const [problem, setProblem] = useState<string>();
   const [text, setText] = useState('');
@@ -40,7 +48,8 @@ export function Chat({ agentId }: { agentId: string }) {
   const end = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    window.ark.catalog.list().then((c) => setAgent(c.agents.find((a) => a.id === agentId)), () => {});
+    window.ark.openrouter.configured().then(setConnected, (e) => setProblem(readable(e)));
+    window.ark.catalog.list().then((c) => setAgent(c.agents.find((a) => a.id === agentId)), (e) => setProblem(readable(e)));
   }, [agentId]);
   const agentName = agent?.name ?? agentId;
   // keep the latest reply and the composer in view
@@ -57,10 +66,10 @@ export function Chat({ agentId }: { agentId: string }) {
     }
   };
   const begin = async () => {
-    if (!folder) return;
+    if (remote ? !isOpenRouterChatModel(model) : !folder) return;
     try {
       setProblem(undefined);
-      await start(agentId, folder, mode);
+      await start(agentId, remote ? null : folder, mode, model);
     } catch (e) {
       setProblem(readable(e));
     }
@@ -74,20 +83,29 @@ export function Chat({ agentId }: { agentId: string }) {
 
   if (!started) {
     return (
-      <Page title={`Chat with ${agentName}`} meta={['A private chat in the folder you pick']} narrow>
-        <section className="flex flex-col gap-1">
+      <Page title={`Chat with ${agentName}`} meta={['Model changes apply to this chat only']} narrow>
+        {agent && saved === undefined && <div className="flex flex-col gap-0.5">
+          <span className="text-meta text-muted">Model</span>
+          <Select label="Model" value={remote ? 'openrouter' : 'default'} disabled={starting}
+            options={[{ value: 'default', label: `Agent default (${formatEngineSetting(agent.engine)})` }, { value: 'openrouter', label: 'OpenRouter' }]}
+            onChange={(v) => { setOverride(v === 'openrouter' ? '' : undefined); setProblem(undefined); }} />
+        </div>}
+        {remote ? <section className="flex flex-col gap-1">
+          <span className="text-meta text-muted">OpenRouter chat model</span>
+          <ChatModel value={model} onChange={setOverride} connected={connected} />
+        </section> : <section className="flex flex-col gap-1">
           <span className="text-meta text-muted">Project folder</span>
           <div className="flex items-center gap-2">
             <button onClick={choose} className={BUTTON}>Choose folder</button>
             {folder && <span className="min-w-0 break-all">{folder}</span>}
           </div>
-        </section>
-        <div className="flex items-center gap-1">
-          <PermissionSelect value={mode} onChange={setMode} disabled={starting} readOnly />
-          <span className="text-meta text-muted">Read-only advisor</span>
-        </div>
+          <div className="mt-2 flex items-center gap-1">
+            <PermissionSelect value={mode} onChange={setMode} disabled={starting} readOnly />
+            <span className="text-meta text-muted">Read-only advisor</span>
+          </div>
+        </section>}
         <div>
-          <button onClick={begin} disabled={!folder || starting} className={CTA}>Start chat</button>
+          <button onClick={begin} disabled={starting || !agent || (remote ? !connected || !isOpenRouterChatModel(model) : !folder)} className={CTA}>Start chat</button>
         </div>
         {problem && <p role="alert" className="text-muted">{problem}</p>}
       </Page>
@@ -95,7 +113,7 @@ export function Chat({ agentId }: { agentId: string }) {
   }
 
   const openLink = async (href: string) => {
-    if (!folder) return;
+    if (!folder || started.engine === 'openrouter') return;
     const root = { kind: 'project' as const, id: started.chatId };
     const target = documentLink(href, [{ dir: folder, root }], root);
     if (!target) {
@@ -111,7 +129,7 @@ export function Chat({ agentId }: { agentId: string }) {
 
   return (
     <>
-      <PaneHeader title={agentName} meta={[started.model, 'Read-only advisor', folder ?? ''].filter(Boolean)} />
+      <PaneHeader title={agentName} meta={started.engine === 'openrouter' ? ['OpenRouter', started.model] : [started.model, 'Read-only advisor', folder ?? ''].filter(Boolean)} />
       {problem && <p role="alert" className="px-3 text-muted">{problem}</p>}
       {document ? <div className="min-h-0 flex-1 overflow-auto p-3"><button className={BUTTON} onClick={() => setDocument(undefined)}>Back to chat</button><h2 className="head my-1">{document.name}</h2><pre className="whitespace-pre-wrap break-words">{document.text}</pre></div> : <div className="min-h-0 flex-1 overflow-y-auto">
         <ol className="flex max-w-[960px] flex-col pb-2">
@@ -122,7 +140,7 @@ export function Chat({ agentId }: { agentId: string }) {
         <div ref={end} />
       </div>}
       <Composer
-        tools={<PermissionSelect value={mode} onChange={setMode} disabled readOnly />}
+        tools={started.engine === 'openrouter' ? <span className="text-meta text-muted">OpenRouter</span> : <PermissionSelect value={mode} onChange={setMode} disabled readOnly />}
         label={`Message ${agentName}`}
         placeholder={`Message ${agentName}`}
         value={text}

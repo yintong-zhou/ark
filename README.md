@@ -13,7 +13,8 @@
 
 Ark is a local, open-source desktop app for Windows that brings the agents on your machine (Claude Code, Codex,
 OpenCode) into one place. Its agents are specialists for any kind of work (engineering, marketing, business, sales,
-operations, finance, people, editorial, legal), not only for code. It runs on your own subscriptions: no server, no account, nothing leaves your computer.
+operations, finance, people, editorial, legal), not only for code. Ark stores your data locally. Agents use your
+CLI subscriptions or an optional [OpenRouter API key](#openrouter).
 
 - **[Usage](#usage-at-a-glance)**: context, 5-hour and weekly limits of each agent (Settings > Usage).
 - **[Agents](#agents)**: a catalog of role-based agents, with ready-made teams for many kinds of work (Settings > Agents). Settings opens from the gear at the bottom of the left rail; Chat has its own icon above it.
@@ -22,7 +23,33 @@ operations, finance, people, editorial, legal), not only for code. It runs on yo
   **[Git](#git)** and **[Browser](#browser)**: the tools to follow the work without leaving Ark.
 
 > [!NOTE]
-> OpenCode is detected, but running it from Ark is on hold. Execution works with Claude Code and Codex.
+> OpenCode is detected, but running it from Ark is on hold. Threads and builds run on Claude Code, Codex or OpenRouter.
+
+## OpenRouter
+
+1. In **Settings > Integrations**, paste your OpenRouter API key and choose **Connect**. Ark verifies it and
+   saves it encrypted for your Windows account. You can replace or disconnect the key here.
+2. In **Chat**, pick an agent and choose **OpenRouter** under **Model**. Search by name or ID, or paste a
+   chat model ID such as `openai/gpt-4o-mini`. Manual entry works even when the catalog is unavailable.
+   The choice applies to this chat. No project folder is required.
+3. To save a model for an agent or the Head of Staff, edit it under **Settings > Agents > Catalog**.
+   Select **OpenRouter**, choose the model and save. An agent file stores `engine: openrouter:provider/model`.
+
+OpenRouter agents use a fixed model and no installed skills. In Chat, and in threads as planners, advisors or
+reviewers, they have no access to your files. **Auto** stays on local engines. Transcription models, batch endpoints
+and the paid `:online` web plugin are outside the chat integration.
+
+**OpenRouter builders** take part in the build when **Can change files** is on and the model supports tool calling (the
+model list marks it). A builder can list, read, create and edit text files up to 128 KiB in the thread's worktree, only
+during its own phase. It cannot delete files, follow links, or open `.git`, `.env` files and files named like keys or
+credentials. Changes follow the thread's permissions: a card each in **Ask**, no card in **Auto** and **Full access**. It has
+no shell: Ark installs npm dependencies and runs the project's checks after its turn, once you allow project code. New
+packages need a card of their own, except in **Full access**. A turn is limited to 50 requests and 150 file operations.
+An OpenRouter reviewer sees only the diff, up to 100,000 characters: Ark notes in the thread when it was longer.
+
+OpenRouter and its providers receive the agent prompt and conversation context, including attachments, any project
+details, plans or diffs included in a thread, and the contents of the files a builder reads. Calls can incur charges. Ark shows token counts and the
+cost returned by OpenRouter when available. Set a spending limit on your key to control API charges.
 
 ## Usage at a glance
 
@@ -56,7 +83,7 @@ and Max plans.
 ## Agents
 
 Ark keeps a catalog of agents. Each agent is a Markdown file in `%APPDATA%\ark\agents`, so you can edit it in any
-editor and keep it in Git. It has a role prompt, an engine (Claude Code or Codex), and the list of skills it may use.
+editor and keep it in Git. It has a role prompt, an engine (Claude Code, Codex or OpenRouter), and the list of skills it may use.
 
 - **Head of Staff**: Ark has a built-in coordinator. The catalog starts empty; create agents or add a team before starting a thread.
 - **Import**: copy agents from `~/.claude/agents` and from Claude Code plugins installed under `~/.claude` into the catalog.
@@ -66,7 +93,7 @@ editor and keep it in Git. It has a role prompt, an engine (Claude Code or Codex
 - **Faces**: each agent gets a different face from a gallery of 24 small robots, or your own image. Faces blink every few seconds, each on its own rhythm; the animation is off when Windows is set to reduce motion.
 - **Import skill**: in the Skills field of an agent (or of the Head of Staff), choose a folder with a `SKILL.md` and Ark copies it to `%APPDATA%\ark\skills` (up to 200 files and 5 MB, no links followed). It shows as `Ark`, wins over an installed skill of the same name, and `Remove` sends the copy to the Recycle Bin. Only skills selected for the agent are copied into its session.
   Automatic discovery reads skills under `~/.claude`, `~/.codex` and Ark's own skills folder. Plugins must resolve under `~/.claude`, and links must stay inside their source root; other skills can be imported explicitly.
-- **Chat**: pick an agent and a project folder and talk to it, on Claude Code or Codex.
+- **Chat**: pick an agent, then choose a project folder for Claude Code or Codex, or a chat model for OpenRouter.
 
 Each agent sees only its own skills. Ark passes Claude the project's root `CLAUDE.md`, `CLAUDE.local.md` and `.claude/CLAUDE.md` as instructions; Codex uses the project's `AGENTS.md` or `CLAUDE.md`. Your personal instructions, memory, other skills, plugins and MCP servers are left out: Claude Code's
 auto-memory is turned off. Codex loads `~/.codex/AGENTS.md` (or `AGENTS.override.md`) into every session and cannot be
@@ -204,6 +231,10 @@ worktrees and original folder. Running threads are paused. Add the same folder a
   note if processes the checks started may still be running).
 - **Dependencies**: a new worktree has no `node_modules` (root or subfolder) and no Python environment, so the developer
   is told to run `npm ci` / `npm --prefix web ci`, or to create a git-ignored `.venv` that Ark then uses for the Python checks.
+  An OpenRouter builder has no shell, so Ark installs before the checks: `npm ci` under the project code consent, and
+  `npm install` for dependencies the builder added or changed, with its own card outside **Full access**. The updated lock
+  file is committed with the phase. `node_modules` must be git-ignored. With yarn, pnpm or bun, or when the install fails
+  for reasons outside the project, the build stops and says what to do.
   Installing is one approval card per thread outside Full access; Ark never installs anything by itself.
 
 If Ark is closed during a turn, the thread notes it and continues when you send a message.

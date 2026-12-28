@@ -53,6 +53,7 @@ const priceOf = (model: string): Price | undefined =>
  * Undefined when the price cannot be worked out from these counts (unknown model, or one left out above).
  */
 export function estimateUsd(model: string, t: TokenCount): number | undefined {
+  if (t.costUsd !== undefined && Number.isFinite(t.costUsd) && t.costUsd >= 0) return t.costUsd;
   const p = priceOf(model);
   if (!p) return undefined;
   const cached = Math.min(Math.max(t.cached, 0), Math.max(t.input, 0));
