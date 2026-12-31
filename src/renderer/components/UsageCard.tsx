@@ -117,7 +117,7 @@ export function UsageCard({ state, now, refresh, mode, onMode, anchor, onNavigat
           <span className="flex-1">Usage details &amp; history</span>
           <span aria-hidden className="shrink-0 -rotate-90 text-muted"><ChevronIcon /></span>
         </button>
-        <button onClick={go({ name: 'accounts' })} className={ROW}>
+        <button onClick={go({ name: 'integrations' })} className={ROW}>
           <span className="flex-1">Manage accounts</span>
           <span aria-hidden className="shrink-0 -rotate-90 text-muted"><ChevronIcon /></span>
         </button>

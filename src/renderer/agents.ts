@@ -8,10 +8,8 @@ export type Screen =
   | { name: 'usage' }
   | { name: 'agent'; id: AgentId }
   | { name: 'history' }
-  | { name: 'accounts' }
   | { name: 'settings' }
   | { name: 'integrations' }
-  | { name: 'engines' }
   | { name: 'agents' }
   | { name: 'agent-form'; id?: string; draft?: AgentDef }
   | { name: 'head-form' }
@@ -19,6 +17,6 @@ export type Screen =
   | { name: 'threads' };
 export type Navigate = (s: Screen) => void;
 
-/** The places the rail leads to: the projects with their threads, the chats with agents, and Settings (general, usage, agents). */
+/** The places the rail leads to: the projects with their threads, the chats with agents, and Settings (general, integrations, agents, usage). */
 export type Area = 'threads' | 'chat' | 'settings';
 export const areaOf = (s: Screen): Area => (s.name === 'threads' ? 'threads' : s.name === 'chat' ? 'chat' : 'settings');

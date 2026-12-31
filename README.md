@@ -32,7 +32,7 @@ CLI subscriptions or an optional [OpenRouter API key](#openrouter).
 2. In **Chat**, pick an agent and choose **OpenRouter** under **Model**. Search by name or ID, or paste a
    chat model ID such as `openai/gpt-4o-mini`. Manual entry works even when the catalog is unavailable.
    The choice applies to this chat. No project folder is required.
-3. To save a model for an agent or the Head of Staff, edit it under **Settings > Agents > Catalog**.
+3. To save a model for an agent or the Head of Staff, edit it under **Settings > Agents**.
    Select **OpenRouter**, choose the model and save. An agent file stores `engine: openrouter:provider/model`.
 
 OpenRouter agents use a fixed model and no installed skills. In Chat, and in threads as planners, advisors or
@@ -247,7 +247,8 @@ time. Choose which, and the percentage per engine, under **Settings > General > 
   compact, the thread says why and the agent hands off instead. If the session is lost (Ark restarts, you pause the agent
   during its turn), the new one reads the thread again from the last handoff, or from the start.
 
-The theme and usage view live under **Settings > General** too, the status line under **Settings > Integrations**.
+The theme and usage view live under **Settings > General** too, the engines on this machine
+(account, plan, version, and **Add manually** for one Ark did not find) and the status line under **Settings > Integrations**.
 
 `npm run test:live` also starts a real thread on the light tier and checks that the Head of Staff answers with a team
 proposal or a question, runs the approval round trip (deny and allow) with a Claude build agent, and checks that a
