@@ -1,28 +1,20 @@
 import { useState } from 'react';
 import type { LocalEngine } from '@shared/agent-file';
-import type { EngineInfo, UsageState } from '@shared/types';
-import { AGENT_NAME } from '../agents';
+import type { UsageState } from '@shared/types';
+import { AGENT_NAME, type Navigate } from '../agents';
 import { AgentTag } from '../components/AgentTag';
-import { Page } from '../components/Page';
+import { InfoTip } from '../components/InfoTip';
 import { Select } from '../components/Select';
 import { BUTTON, INPUT } from '../components/ui';
 import { readable } from '../errors';
 import { useCatalog } from '../hooks/useCatalog';
+import { AccountStatus } from './Accounts';
 
-/** Settings > Agents > Engines: the engines found on this machine. */
-export function Engines({ state }: { state: UsageState | null }) {
+const TITLE = 'Engines on this machine';
+
+/** Settings > Integrations: one row per engine (account, plan, version), and a way to point Ark at an engine it did not find. */
+export function EnginesSection({ state, onNavigate }: { state: UsageState | null; onNavigate: Navigate }) {
   const { engines, error, reload } = useCatalog();
-  return (
-    <Page title="Engines" meta={['The engines the agents run on']} narrow>
-      <EngineRow engines={engines} state={state} reload={reload} />
-      <p className="text-meta text-muted">Connect OpenRouter in Settings &gt; Integrations. Choose the model for each agent in Catalog.</p>
-      {error && <p role="alert" className="text-muted">{error}</p>}
-    </Page>
-  );
-}
-
-/** One line per engine, and a way to point Ark at an engine it did not find. */
-function EngineRow({ engines, state, reload }: { engines: EngineInfo[]; state: UsageState | null; reload: () => Promise<void> }) {
   const [adding, setAdding] = useState(false);
   const [engine, setEngine] = useState<LocalEngine>('claude');
   const [path, setPath] = useState('');
@@ -42,34 +34,19 @@ function EngineRow({ engines, state, reload }: { engines: EngineInfo[]; state: U
   };
 
   return (
-    <section className="flex flex-col gap-1">
-      <div className="flex items-baseline justify-between">
-        <h2 className="text-body">Engines on this machine</h2>
+    <section className="flex flex-col gap-1 border-b border-divider pb-3">
+      <div className="flex items-center justify-between">
+        <h2 className="flex items-center gap-[4px] text-body">
+          {TITLE}
+          <InfoTip label={TITLE}>
+            <p>Ark finds these engines on your PATH and reads which account each one is signed in with. It never signs in for you.</p>
+            <p>Choose the engine and model of each agent in Settings &gt; Agents.</p>
+          </InfoTip>
+        </h2>
         <button onClick={() => setAdding(!adding)} aria-expanded={adding} className="rounded-xs text-muted underline-offset-4 hover:text-secondary hover:underline">
           Add manually
         </button>
       </div>
-      <ul className="flex flex-wrap gap-x-5 gap-y-1">
-        {engines.map((e) => {
-          if (e.id === 'openrouter') return null;
-          const plan = state?.agents.find((a) => a.id === e.id)?.account?.plan;
-          return (
-            <li key={e.id} className="flex items-center gap-1">
-              <AgentTag id={e.id} />
-              <span className="text-secondary">{AGENT_NAME[e.id]}</span>
-              {e.installed ? (
-                <span className="flex gap-1 text-muted">
-                  {plan && <span>{plan}</span>}
-                  {e.version && <span>{e.version}</span>}
-                  {e.manual && <span>manual</span>}
-                </span>
-              ) : (
-                <span className="text-muted">not installed</span>
-              )}
-            </li>
-          );
-        })}
-      </ul>
       {adding && (
         <div className="flex flex-wrap items-center gap-1">
           <Select label="Engine" value={engine} onChange={(v) => setEngine(v as LocalEngine)} options={[{ value: 'claude', label: 'Claude Code' }, { value: 'codex', label: 'Codex' }]} />
@@ -83,7 +60,30 @@ function EngineRow({ engines, state, reload }: { engines: EngineInfo[]; state: U
           <button onClick={save} disabled={!path.trim()} className={BUTTON}>Save</button>
         </div>
       )}
-      {problem && <p role="alert" className="text-muted">{problem}</p>}
+      {(problem ?? error) && <p role="alert" className="text-muted">{problem ?? error}</p>}
+      {state === null && <p className="text-muted">Looking for engines on this machine.</p>}
+      <ul className="flex flex-col">
+        {state?.agents.map((a) => {
+          // the usage view only looks on PATH; the engine list also knows the paths added by hand (and has no OpenCode)
+          const found = engines.find((e) => e.id === a.id);
+          const installed = a.installed || found?.installed;
+          const facts = installed ? [a.account?.plan, found?.version ?? a.version, found?.manual && 'manual'].filter(Boolean).join(' · ') : 'not installed';
+          return (
+            <li key={a.id} className="flex flex-wrap items-center gap-x-1 gap-y-0.5 border-t border-divider py-1.5 first:border-t-0">
+              <AgentTag id={a.id} />
+              {a.installed ? (
+                <button onClick={() => onNavigate({ name: 'agent', id: a.id })} className="w-13 shrink-0 rounded-xs text-left text-secondary underline-offset-4 hover:underline">
+                  {AGENT_NAME[a.id]}
+                </button>
+              ) : (
+                <span className="w-13 shrink-0 text-secondary">{AGENT_NAME[a.id]}</span>
+              )}
+              {installed && <AccountStatus a={a} />}
+              <span className="ml-auto shrink-0 text-meta text-muted">{facts}</span>
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }

@@ -7,7 +7,7 @@ import { Page } from '../components/Page';
 import { applyTheme } from '../theme';
 import { INPUT } from '../components/ui';
 
-/** Settings > General: appearance, the usage view and what long sessions do. Integrations, Usage and Agents have their own pages in the same menu. */
+/** Settings > General: appearance, the usage view and what long sessions do. Integrations, Agents and Usage have their own pages in the same menu. */
 
 const THEMES: [ThemeMode, string][] = [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']];
 const MODES: [ContextMode, string][] = [['handoff', 'Handoff'], ['compact', 'Auto compact']];

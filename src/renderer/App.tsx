@@ -11,8 +11,6 @@ import { readable } from './errors';
 import { useThreads } from './hooks/useThreads';
 import { Reveal } from './motion';
 import { useUsage } from './hooks/useUsage';
-import { Accounts } from './pages/Accounts';
-import { Engines } from './pages/Engines';
 import { Integrations } from './pages/Integrations';
 import { AgentDetail } from './pages/AgentDetail';
 import { AgentForm } from './pages/AgentForm';
@@ -26,7 +24,7 @@ import { Usage } from './pages/Usage';
 
 /**
  * The shell: a rail with the projects, a title bar, and the places the rail leads to: threads, chats and Settings.
- * Settings replaces the rail with its own menu (general, usage, agents). The frame (rail, title bar, status bar)
+ * Settings replaces the rail with its own menu (general, integrations, agents, usage). The frame (rail, title bar, status bar)
  * is Primary; the panes inside it step lighter.
  */
 export default function App() {
@@ -153,17 +151,15 @@ export default function App() {
             )}
             {area === 'settings' && (
               <>
-                <SettingsNav screen={screen} state={state} onNavigate={navigate} onBack={() => setScreen(returnTo)} />
+                <SettingsNav screen={screen} onNavigate={navigate} onBack={() => setScreen(returnTo)} />
                 <Main>
                  <Reveal key={screen.name === 'agent' ? `agent-${screen.id}` : screen.name} className="flex min-h-0 flex-1 flex-col">
                   {screen.name === 'settings' && <Settings />}
-                  {screen.name === 'integrations' && <Integrations />}
+                  {screen.name === 'integrations' && <Integrations state={state} onNavigate={navigate} />}
                   {screen.name === 'usage' && <Usage state={state} now={now} refresh={refresh} onNavigate={navigate} />}
                   {screen.name === 'agent' && <AgentDetail id={screen.id} state={state} now={now} />}
                   {screen.name === 'history' && <History />}
-                  {screen.name === 'accounts' && <Accounts state={state} />}
                   {screen.name === 'agents' && <Agents onNavigate={navigate} />}
-                  {screen.name === 'engines' && <Engines state={state} />}
                   {screen.name === 'agent-form' && (
                     <AgentForm id={screen.id} draft={screen.draft} onBack={() => navigate({ name: 'agents' })} />
                   )}

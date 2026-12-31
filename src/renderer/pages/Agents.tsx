@@ -27,7 +27,7 @@ const readOpen = (): Record<string, boolean> => {
   }
 };
 
-/** Settings > Agents > Catalog: the Head of Staff, the ready teams, import, and one row per agent. */
+/** Settings > Agents: the Head of Staff, the ready teams, import, and one row per agent. */
 export function Agents({ onNavigate }: { onNavigate: Navigate }) {
   const { catalog, skills, engines, head, teams, agentTeams, saveAgentTeams, error, reload } = useCatalog();
   const [importing, setImporting] = useState<ImportableAgent[] | null>(null);

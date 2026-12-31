@@ -1,17 +1,15 @@
 import { useEffect, useState } from 'react';
 import type { AgentDef } from '@shared/agent-file';
-import type { UsageState } from '@shared/types';
-import { AGENT_NAME, type Navigate, type Screen } from '../agents';
-import { AgentTag } from './AgentTag';
+import type { Navigate, Screen } from '../agents';
 import { AgentAvatar } from './Avatar';
 import { ArrowIcon, NavIcon, UsageIcon } from './Icons';
 import { Sidebar, SideLabel, SideRow } from './Shell';
 
 /**
- * The menu of Settings: general and integrations, the usage screens (with a page per engine), and the agent
- * catalog. It replaces the rail while Settings is open; "Back to app" leaves it.
+ * The menu of Settings: general, integrations (with a page per engine) and the agent catalog, then the usage screens.
+ * It replaces the rail while Settings is open; "Back to app" leaves it.
  */
-export function SettingsNav({ screen, state, onNavigate, onBack }: { screen: Screen; state: UsageState | null; onNavigate: Navigate; onBack: () => void }) {
+export function SettingsNav({ screen, onNavigate, onBack }: { screen: Screen; onNavigate: Navigate; onBack: () => void }) {
   const go = (s: Screen) => () => onNavigate(s);
   return (
     <Sidebar
@@ -24,27 +22,12 @@ export function SettingsNav({ screen, state, onNavigate, onBack }: { screen: Scr
       }
     >
       <SideRow lead={<NavIcon kind="general" />} selected={screen.name === 'settings'} onClick={go({ name: 'settings' })}>General</SideRow>
-      <SideRow lead={<NavIcon kind="integrations" />} selected={screen.name === 'integrations'} onClick={go({ name: 'integrations' })}>Integrations</SideRow>
+      <SideRow lead={<NavIcon kind="integrations" />} selected={screen.name === 'integrations' || screen.name === 'agent'} onClick={go({ name: 'integrations' })}>Integrations</SideRow>
+      <SideRow lead={<NavIcon kind="catalog" />} selected={screen.name === 'agents' || screen.name === 'agent-form' || screen.name === 'head-form'} onClick={go({ name: 'agents' })}>Agents</SideRow>
 
       <SideLabel>Usage</SideLabel>
       <SideRow lead={<UsageIcon />} selected={screen.name === 'usage'} onClick={go({ name: 'usage' })}>Overview</SideRow>
       <SideRow lead={<NavIcon kind="history" />} selected={screen.name === 'history'} onClick={go({ name: 'history' })}>History</SideRow>
-      <SideRow lead={<NavIcon kind="accounts" />} selected={screen.name === 'accounts'} onClick={go({ name: 'accounts' })}>Accounts</SideRow>
-      {(state?.agents ?? []).map((a) => (
-        <SideRow
-          key={a.id}
-          lead={<AgentTag id={a.id} />}
-          selected={screen.name === 'agent' && screen.id === a.id}
-          trail={<span className="shrink-0 text-meta">{a.installed ? a.account?.plan : 'not installed'}</span>}
-          onClick={go({ name: 'agent', id: a.id })}
-        >
-          {AGENT_NAME[a.id]}
-        </SideRow>
-      ))}
-
-      <SideLabel>Agents</SideLabel>
-      <SideRow lead={<NavIcon kind="catalog" />} selected={screen.name === 'agents' || screen.name === 'agent-form' || screen.name === 'head-form'} onClick={go({ name: 'agents' })}>Catalog</SideRow>
-      <SideRow lead={<NavIcon kind="engines" />} selected={screen.name === 'engines'} onClick={go({ name: 'engines' })}>Engines</SideRow>
     </Sidebar>
   );
 }
